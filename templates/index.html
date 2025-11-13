@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Momentum Programming Trading</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <header>
+        <img src="{{ url_for('static', filename='stock_icon.png') }}" alt="Stock Icon" class="header-icon">
+        <h1>Momentum Programming Trading</h1>
+    </header>
+
+    <div class="container">
+        
+        <aside class="filter-panel">
+            <h2>篩選條件</h2>
+            
+            <form id="filter-form">
+                
+                <h3>第一階段篩選</h3>
+                <label>成交量 (Volume):</label>
+                <div>
+                    <input type="radio" id="vol100k" name="volume" value="100000">
+                    <label for="vol100k">> 100,000</label>
+                </div>
+                <div>
+                    <input type="radio" id="vol200k" name="volume" value="200000" checked>
+                    <label for="vol200k">> 200,000</label>
+                </div>
+                
+                <div class="filter-group">
+                    <input type="checkbox" id="cap" name="cap" value="500000000" checked>
+                    <label for="cap">CAP > 500 million</label>
+                </div>
+                <div class="filter-group">
+                    <input type="checkbox" id="momentum" name="momentum" value="1" checked>
+                    <label for="momentum">開盤後漲幅 > 1%</label>
+                </div>
+                <div class="filter-group">
+                    <input type="checkbox" id="price" name="price" value="10" checked>
+                    <label for="price">價格 > $10</label>
+                </div>
+
+                <h3>第二階段篩選</h3>
+                <div class="filter-group">
+                    <input type="checkbox" id="stage2_prev_close" name="stage2_prev_close">
+                    <label for="stage2_prev_close">前一日收盤價 &lt; 中軌</label>
+                </div>
+                <div class="filter-group">
+                    <input type="checkbox" id="stage2_breakout" name="stage2_breakout">
+                    <label for="stage2_breakout">當日突破 > 中軌</label>
+                </div>
+
+                <h3>排序依據</h3>
+                <select id="sort-by" name="sort_by">
+                    <option value="momentum_desc">依漲幅% (高至低)</option>
+                    <option value="volume_desc">依成交量 (高至低)</option>
+                </select>
+
+                <button type="submit">開始篩選</button>
+            </form>
+        </aside>
+
+        <main class="main-content">
+            <h2>篩選結果</h2>
+            <p id="loading-indicator" style="display: none;">正在從後端擷取資料...</p>
+            
+            <div id="results-container">
+                <table id="results-table">
+                    <thead>
+                        <tr>
+                            <th>股票代號</th>
+                            <th>價格</th>
+                            <th>漲幅%</th>
+                            <th>成交量</th>
+                        </tr>
+                    </thead>
+                    <tbody id="results-body"></tbody>
+                </table>
+            </div>
+
+            
+            <div id="chart-preview-container">
+    
+                <div id="multi-chart-container">
+                    <div class="chart-cell">
+                        <div id="tv-chart-1m"></div>
+                        <div class="chart-label">1 分</div>
+                    </div>
+                    <div class="chart-cell">
+                        <div id="tv-chart-30m"></div>
+                        <div class="chart-label">30 分</div>
+                    </div>
+                    <div class="chart-cell">
+                        <div id="tv-chart-1h"></div>
+                        <div class="chart-label">1 小時</div>
+                    </div>
+                    <div class="chart-cell">
+                        <div id="tv-chart-1d"></div>
+                        <div class="chart-label">天</div>
+                    </div>
+                </div>
+                
+                <p id="chart-placeholder">請從上方列表點擊一支股票以查看圖表。</p>
+
+            </div>
+
+            <div id="single-chart-container" style="display: none;">
+                <div id="tv-single-chart"></div>
+    
+    <p id="chart-placeholder">請從上方列表點擊一支股票以查看圖表。</p>
+
+</div>
+        </main>
+
+        <aside class="order-panel" id="order-panel">
+            <h2>下單</h2>
+            <form id="order-form">
+                
+                <div class="form-group">
+                    <label>股票代號</label>
+                    <span id="order-symbol-display">--</span>
+                    <input type="hidden" id="order-symbol-input" name="symbol">
+                </div>
+                
+                <div class="form-group">
+                    <label for="order-price-input">價格</label>
+                    <input type="number" step="0.01" id="order-price-input" name="price" placeholder="--">
+                </div>
+                
+                <div class="form-group">
+                    <label for="order-quantity">數量 (股)</label>
+                    <input type="number" id="order-quantity" name="quantity" value="100" min="1">
+                </div>
+
+                <div class="form-group">
+                    <label>預估金額 (USD)</label>
+                    <span id="order-estimated-amount" class="estimated-amount">$--</span>
+                </div>
+                
+                <div class="form-group order-type">
+                    <input type="radio" id="order-type-buy" name="type" value="Buy" checked>
+                    <label for="order-type-buy" class="buy-label">買進</label>
+                    
+                    <input type="radio" id="order-type-sell" name="type" value="Sell">
+                    <label for="order-type-sell" class="sell-label">賣出</label>
+                </div>
+                
+                <button type="submit" id="submit-order-btn">送出</button>
+            </form>
+            <div id="order-status-message"></div>
+        </aside>
+
+    </div>
+
+    <script src="https://s3.tradingview.com/tv.js"></script>
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+</html>
