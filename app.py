@@ -7,21 +7,25 @@ import webbrowser
 from flask import Flask, jsonify, request, render_template
 from datetime import datetime, time
 import pytz
+import json
+import config
 # ----------------------------------------------------------------
 # 1. 載入 "業務邏輯層" 和 "資料存取層"
 # ----------------------------------------------------------------
 try:
-    from screener_logic import run_screener
+    from screener_logic import run_screener,get_enriched_positions,get_static_cache
 except ImportError:
     print("錯誤：找不到 screener_logic.py 檔案。")
     sys.exit(1)
 
 try:
     from api_fetcher import (
+        exchange_code_for_token,
         fetch_capital_data,
         fetch_daily_data,
         fetch_minute_bars,
         fetch_live_quotes,  # <--- (*** 1. 匯入新函式 ***)
+        fetch_account_positions,
         TZ_ET,
         TZ_UTC,
         MARKET_OPEN_TIME_ET
@@ -52,7 +56,30 @@ def home():
     """提供前端網頁 (index.html)"""
     return render_template('index.html')
 
+# --- (*** 新增：Token 更新路由 ***) ---
 
+# --- (*** 新增：手動輸入 Code 交換 Token 路由 ***) ---
+@app.route('/api/manual_exchange', methods=['POST'])
+def manual_exchange():
+    """接收前端輸入的 Code，進行 Token 交換"""
+    try:
+        data = request.json
+        code = data.get('code')
+        
+        if not code:
+            return jsonify({"status": "error", "message": "Code 不能為空"}), 400
+            
+        # 呼叫 api_fetcher 進行交換
+        success, msg = exchange_code_for_token(code)
+        
+        if success:
+            return jsonify({"status": "success", "message": msg})
+        else:
+            return jsonify({"status": "error", "message": msg}), 500
+            
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
+    
 @app.route('/api/screen', methods=['POST'])
 def screen_stocks():
     """(API 路由) 執行完整的篩選"""
@@ -132,6 +159,60 @@ def place_order():
         print(f"!!! [Order Error] 記錄訂單時失敗: {e}")
         return jsonify({"status": "error", "message": "伺服器內部錯誤"}), 500
 
+# --- (*** 新增：加入觀察清單路由 ***) ---
+@app.route('/api/add_watchlist', methods=['POST'])
+def add_watchlist():
+    """
+    接收前端請求，將股票加入 watchlist.json。
+    若重複則覆蓋舊資料，並更新時間戳記。
+    """
+    try:
+        data = request.json
+        symbol = data.get('symbol')
+        
+        if not symbol:
+            return jsonify({"status": "error", "message": "無效的股票代號"}), 400
+
+        # 定義檔案路徑
+        folder = 'userdata'
+        os.makedirs(folder, exist_ok=True)
+        file_path = os.path.join(folder, 'watchlist.json')
+
+        # 1. 讀取現有清單
+        watchlist = {}
+        if os.path.exists(file_path):
+            try:
+                with open(file_path, 'r', encoding='utf-8') as f:
+                    watchlist = json.load(f)
+            except json.JSONDecodeError:
+                watchlist = {}
+
+        # (*** 新增：取得目前時間 ***)
+        # 這裡使用系統時間，您也可以指定時區例如 pytz.timezone('Asia/Taipei')
+        now_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+        # 2. 更新或新增資料
+        watchlist[symbol] = {
+            "symbol": symbol,
+            "price": data.get('price'),
+            "change": data.get('change'),
+            "mid_band": data.get('mid_band'),
+            
+            # (*** 這就是您要加入的欄位 ***)
+            "timestamp": now_str 
+        }
+
+        # 3. 寫回檔案
+        with open(file_path, 'w', encoding='utf-8') as f:
+            json.dump(watchlist, f, indent=4, ensure_ascii=False)
+
+        print(f"日誌：已加入觀察清單 -> {symbol} (時間: {now_str})")
+        return jsonify({"status": "success", "message": f"{symbol} 已加入觀察清單"})
+
+    except Exception as e:
+        print(f"!!! [Watchlist Error] 加入失敗: {e}")
+        return jsonify({"status": "error", "message": "伺服器內部錯誤"}), 500
+    
 @app.route('/api/test', methods=['GET'])
 def test_api_endpoints():
     """(API 路由) 測試 3 個 API 服務是否正常運作"""
@@ -172,6 +253,59 @@ def test_api_endpoints():
     print(f"日誌：API 測試結果: {results}")
     return jsonify(results)
 
+# app.py (找到原本的 get_watchlist 路由並替換)
+
+@app.route('/api/get_watchlist', methods=['GET'])
+def get_watchlist():
+    """
+    讀取 watchlist.json，並結合 get_static_cache 取得 "今日最新" 的中軌數據。
+    """
+    try:
+        file_path = os.path.join('userdata', 'watchlist.json')
+        if not os.path.exists(file_path):
+            return jsonify([])
+
+        with open(file_path, 'r', encoding='utf-8') as f:
+            watchlist_data = json.load(f)
+        
+        if not watchlist_data:
+            return jsonify([])
+
+        symbols = list(watchlist_data.keys())
+        
+        # 取得 "今日最新" 的技術指標
+        now_et = datetime.now(pytz.timezone('America/New_York'))
+        fresh_tech_data = get_static_cache(symbols, now_et, allow_stale_cache=False)
+
+        results = []
+        for symbol, saved_info in watchlist_data.items():
+            item = saved_info.copy()
+            
+            # (*** 關鍵修改：不要覆蓋 item['mid_band']，那是記錄值 ***)
+            # 我們將最新的中軌存入一個新欄位 'latest_mid_band'
+            if symbol in fresh_tech_data:
+                item['latest_mid_band'] = fresh_tech_data[symbol]['mid_band_sma20']
+            else:
+                item['latest_mid_band'] = 0 # 或 None
+
+            results.append(item)
+        
+        return jsonify(results)
+
+    except Exception as e:
+        print(f"!!! [Watchlist Error] 讀取失敗: {e}")
+        return jsonify([])
+
+@app.route('/api/positions', methods=['GET'])
+def get_positions():
+    """(API) 獲取持倉資料 (含技術指標)"""
+    # 取得目前時間 (用於快取判斷)
+    now_et = datetime.now(pytz.timezone('America/New_York'))
+    
+    positions = get_enriched_positions(now_et)
+    return jsonify(positions)
+
+
 
 # ----------------------------------------------------------------
 # 4. 啟動應用程式
@@ -179,8 +313,8 @@ def test_api_endpoints():
 
 if __name__ == '__main__':
     print("正在啟動 Flask 伺服器...")
-    print("您的股票篩選器將在 http://127.0.0.1:5000 上開啟")
+    print("您的股票篩選器將在 http://127.0.0.1:8080 上開啟")
     
-    webbrowser.open_new("http://127.0.0.1:5000")
+    webbrowser.open_new("http://127.0.0.1:8080")
     
-    app.run(debug=False, port=5000, use_reloader=False)
+    app.run(debug=False, port=8080, use_reloader=False)

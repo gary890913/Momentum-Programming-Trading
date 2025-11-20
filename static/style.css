@@ -1,239 +1,357 @@
-/* 基本重設與字體 */
+/* ============================================================
+   1. 全域設定 (Reset & Base)
+   ============================================================ */
 body {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     margin: 0;
     background-color: #f4f7f6;
     color: #333;
-
-    /* *** 1. 新增這一行：鎖定頁面，隱藏主滾輪 *** */
-    overflow: hidden; 
+    overflow-y: auto; 
 }
 
-header {
+/* 通用工具類 (Utility Classes) - 取代 inline style */
+.text-center-p {
+    text-align: center;
+    padding: 50px;
+    color: #888;
+    font-size: 1.2em;
+    margin: 0;
+}
+
+.w-100 { width: 100%; }
+.mt-10 { margin-top: 10px; }
+
+/* ============================================================
+   2. 導覽列 (Navbar)
+   ============================================================ */
+.navbar {
     background-color: #ffffff;
     border-bottom: 1px solid #ddd;
-    padding: 0 30px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
     height: 60px;
-    box-sizing: border-box;
-    display: flex;             /* *** (確保 flex 已啟用) *** */
-    align-items: center;       /* 垂直置中 */
-    gap: 10px;                 /* *** (新增) 圖片和文字之間的間距 *** */
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
 }
 
-/* (*** 新增圖片樣式 ***) */
+.nav-container {
+    max-width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 20px;
+}
+
+.nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
 .header-icon {
-    height: 40px; /* 控制圖片高度 */
-    width: auto;  /* 保持圖片比例 */
-    /* 您可以根據需要添加更多樣式，例如 margin-right, vertical-align 等 */
+    height: 35px;
+    width: auto;
 }
 
-header h1 {
+.nav-brand h1 {
     margin: 0;
     font-size: 1.5em;
-    color:rgb(82, 81, 81);
+    color: #0052cc;
 }
 
-/* 主要佈局：側邊欄 + 內容區 */
-.container {
-    display: grid;
-    grid-template-columns: 280px 1fr 300px;
-    width: 100%;
+.nav-menu {
+    display: flex;
+    list-style: none;
     margin: 0;
+    padding: 0;
+    gap: 25px;
+}
+
+.nav-menu li a {
+    text-decoration: none;
+    color: #555;
+    font-weight: 500;
+    font-size: 1.05em;
+    transition: color 0.3s, border-bottom 0.3s;
+    padding-bottom: 5px;
+    border-bottom: 2px solid transparent;
+}
+
+.nav-menu li a:hover {
+    color: #0052cc;
+}
+
+.nav-menu li a.active {
+    color: #0052cc;
+    border-bottom: 2px solid #0052cc;
+}
+
+.hamburger {
+    display: none;
+    cursor: pointer;
+    background: none;
+    border: none;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.hamburger span {
+    display: block; width: 25px; height: 3px; background-color: #333;
+}
+/* Token 輸入區塊樣式 */
+.token-input-group {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 20px; /* 與左邊選單分開一點 */
+}
+
+.token-input-group input {
+    width: 120px;
+    padding: 5px;
+    font-size: 0.9em;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    transition: width 0.3s; /* 動畫效果 */
+}
+
+/* 當點擊輸入時變寬，方便貼上長 Token */
+.token-input-group input:focus {
+    width: 250px;
+    border-color: #0052cc;
+    outline: none;
+}
+
+.token-input-group button {
+    padding: 5px 10px;
+    font-size: 0.9em;
+    background-color: #28a745;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    /* 覆蓋原本 .nav-menu button 可能有的樣式 */
+    width: auto; 
+    margin-top: 0;
+}
+
+.token-input-group button:hover {
+    background-color: #218838;
+}
+/* ============================================================
+   3. 視圖切換 (View Switching)
+   ============================================================ */
+.view-section {
+    display: none;
+    padding-bottom: 50px;
+    animation: fadeIn 0.3s ease-in-out;
+}
+
+.view-section.active {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; } to { opacity: 1; }
+}
+
+/* ============================================================
+   4. 上層佈局 (Top Section)
+   ============================================================ */
+.top-section {
+    display: grid;
+    grid-template-columns: 280px 1fr 320px; /* 左中右寬度 */
+    width: 100%;
+    height: 80vh; 
     padding: 20px;
     box-sizing: border-box;
     gap: 20px;
-    
-    /* *** 3. 修改這一行：
-           讓容器高度 = 100% 螢幕高度 - 60px (Header 高度) *** */
-    height: calc(100vh - 60px); 
-
-    /* *** 4. 新增這一行：
-           讓網格的「列」填滿這個新高度 *** */
-    grid-template-rows: 1fr;
 }
 
-/* [A] 篩選面板 */
-.filter-panel {
-    flex: 0 0 280px; /* 固定寬度 280px */
+/* 面板共用容器 */
+.filter-panel, .main-content, .order-panel {
     background: #ffffff;
     border-radius: 8px;
     padding: 20px;
     box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    align-self: flex-start; /* 讓它不要跟著內容區拉長 */
+    height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
 }
 
-.filter-panel h2 {
+/* 標題樣式 */
+.filter-panel h2, .main-content h2, .order-panel h2, .bottom-section h2 {
     margin-top: 0;
     border-bottom: 2px solid #0052cc;
     padding-bottom: 10px;
+    color: #333;
+    font-size: 1.3em;
+    margin-bottom: 15px;
 }
 
-.filter-panel h3 {
-    margin-top: 20px;
-    margin-bottom: 10px;
-    color: #555;
-}
+/* ============================================================
+   5. 表單元件 (Inputs, Buttons)
+   ============================================================ */
+.filter-group { margin-top: 10px; }
 
-.filter-panel label {
-    font-weight: 500;
-}
+label { font-weight: 500; color: #555; }
 
-.filter-group {
-    margin-top: 10px;
-}
-
-/* 表單元件樣式 */
-.filter-panel select,
-.filter-panel button {
-    width: 100%;
-    padding: 10px;
-    margin-top: 15px;
+/* 輸入框樣式 */
+input[type="text"], input[type="number"], select {
+    padding: 8px;
     border: 1px solid #ccc;
     border-radius: 4px;
     font-size: 1em;
+    box-sizing: border-box;
 }
 
-.filter-panel button {
+/* 小輸入框 (用於 % 或倍數) */
+.input-sm {
+    width: 60px;
+    padding: 2px 5px;
+    margin: 0 5px;
+    text-align: center;
+}
+
+/* 複合式篩選列 (ATR 篩選器用) */
+.filter-row-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    border: 1px solid #eee;
+    padding: 8px;
+    border-radius: 4px;
+    margin-top: 10px;
+}
+
+.filter-row-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.filter-note {
+    font-size: 0.9em;
+    color: #666;
+    padding-left: 20px;
+    display: flex;
+    align-items: center;
+}
+
+/* 主要按鈕 (藍色) */
+.btn-primary {
+    width: 100%;
+    padding: 10px;
+    margin-top: 15px;
+    border: none;
+    border-radius: 4px;
     background-color: #007bff;
     color: white;
     font-weight: bold;
     cursor: pointer;
+    font-size: 1em;
+    transition: background 0.2s;
+}
+.btn-primary:hover { background-color: #0056b3; }
+
+/* 次要按鈕 (灰色 - 用於重新整理) */
+.btn-secondary {
+    width: 100%;
+    padding: 10px;
+    margin-top: 10px;
     border: none;
+    border-radius: 4px;
+    background-color: #6c757d;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    font-size: 1em;
+    transition: background 0.2s;
 }
-.filter-panel button:hover {
-    background-color: #0056b3;
-}
+.btn-secondary:hover { background-color: #5a6268; }
 
-
-/* [B] [C] 主要內容區 */
-.main-content {
-    flex: 1; /* (這個可以移除了，因為我們在用 Grid) */
-    background: #ffffff;
-    border-radius: 8px;
-    padding: 0px 20px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    /* *** 5. 新增這兩行：這就是您的需求 *** */
-    overflow-y: auto; /* 如果內容溢出，只在這裡產生 Y 軸滾輪 */
-    min-height: 0;    /* (CSS Grid 修正) 允許此儲存格收縮以啟用滾動 */
-}
-
-/* [B] 結果表格 */
-#results-table {
+/* ============================================================
+   6. 表格樣式 (Table)
+   ============================================================ */
+#results-table, #positions-table, #watchlist-table {
     width: 100%;
     border-collapse: collapse;
-    margin-top: 15px;
 }
 
-#results-table th,
-#results-table td {
-    border: 1px solid #ddd;
-    padding: 10px;
+#results-table th, #results-table td,
+#positions-table th, #positions-table td,
+#watchlist-table th, #watchlist-table td {
+    border-bottom: 1px solid #eee;
+    padding: 12px 8px;
     text-align: left;
+    font-size: 0.95em;
 }
 
-#results-table th {
-    background-color: #f0f0f0;
+#results-table th, #positions-table th, #watchlist-table th {
+    background-color: #f8f9fa;
+    color: #555;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 2;
 }
 
-/* 關鍵互動：讓表格的每一行都可以點擊 */
-#results-table tbody tr:hover {
+tbody tr:hover {
     background-color: #e6f7ff;
     cursor: pointer;
 }
 
-/* [C] 圖表預覽 */
-#chart-preview-container {
-    margin-top: 20px;
-    border-top: 1px solid #eee;
-    padding-top: 20px;
-}
-
-/* 這是 TradingView Widget 的容器 */
-#tv-chart-widget {
-    min-height: 400px;
-}
-
-/* 預設提示文字 */
-#chart-placeholder {
-    text-align: center;
-    color: #888;
-    font-size: 1.2em;
-    padding: 50px 0;
-}
-
-/* 綠色 (上漲) */
-@keyframes flashGreen {
-  from { background-color: #c8e6c9; } /* 淺綠 */
-  to { background-color: transparent; }
-}
-.flash-green {
-  animation: flashGreen 0.7s ease-out;
-}
-
-/* 紅色 (下跌) */
-@keyframes flashRed {
-  from { background-color: #ffcdd2; } /* 淺紅 */
-  to { background-color: transparent; }
-}
-.flash-red {
-  animation: flashRed 0.7s ease-out;
-}
-
-/* ----------------------------------
-   (*** 新增：下單面板樣式 ***)
-   ---------------------------------- */
-
-.order-panel {
-    flex: 0 0 300px; /* (備用) */
-    background: #ffffff;
-    border-radius: 8px;
-    padding: 20px;
-    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-    align-self: flex-start; /* 讓它不要跟著內容區拉長 */
-}
-
-.order-panel h2 {
-    margin-top: 0;
-    border-bottom: 2px solid #6c757d; /* 中性色 */
-    padding-bottom: 10px;
-    color: #333;
-}
-
-.order-panel .form-group {
-    margin-bottom: 15px;
-}
+/* ============================================================
+   7. 下單面板樣式 (Order Panel) - 包含 Radio 按鈕
+   ============================================================ */
+.order-panel .form-group { margin-bottom: 15px; }
 
 .order-panel label {
     display: block;
-    font-weight: 500;
     margin-bottom: 5px;
-    color: #555;
 }
 
-.order-panel input[type="text"],
+.order-panel input[type="text"], 
 .order-panel input[type="number"] {
     width: 100%;
     padding: 10px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
     font-size: 1.1em;
-    box-sizing: border-box; /* 確保 padding 不會讓它溢出 */
 }
 
-.order-panel #order-symbol-display {
-    font-size: 1.5em;
+.order-symbol-display {
+    display: block;
+    font-size: 1.6em;
     font-weight: bold;
     color: #0052cc;
+    margin-top: 5px;
 }
 
-.order-panel .order-type {
+.estimated-amount {
+    font-size: 1.5em;
+    font-weight: bold;
+    color: #333;
+    display: block;
+    margin-top: 5px;
+    padding: 10px;
+    background-color: #f4f7f6;
+    border-radius: 4px;
+    text-align: right;
+}
+
+/* 買賣 Radio 按鈕樣式 */
+.order-type {
     display: flex;
     gap: 10px;
-    margin-top: 20px;
+    margin-top: 15px;
 }
 
-.order-panel .order-type label {
+.order-type input[type="radio"] {
+    display: none; /* 隱藏原始 radio */
+}
+
+.order-type label {
     flex: 1;
     padding: 10px;
     border: 2px solid #ccc;
@@ -241,29 +359,34 @@ header h1 {
     text-align: center;
     cursor: pointer;
     font-weight: bold;
+    background: #fff;
     margin-bottom: 0;
+    transition: all 0.2s;
 }
 
-.order-panel .order-type input[type="radio"] {
-    display: none; /* 隱藏 radio 按鈕 */
-}
+/* 買入按鈕外觀 */
+.buy-label { color: #28a745; border-color: #28a745; }
+/* 賣出按鈕外觀 */
+.sell-label { color: #dc3545; border-color: #dc3545; }
 
-/* 買入/賣出 按鈕樣式 */
-.order-panel .buy-label { border-color: #28a745; color: #28a745; }
-.order-panel .sell-label { border-color: #dc3545; color: #dc3545; }
-
-.order-panel .order-type input[type="radio"]:checked + label.buy-label {
+/* 被選中時的樣式 */
+.order-panel input[value="Buy"]:checked + label.buy-label {
     background-color: #28a745;
     color: white;
-}
-.order-panel .order-type input[type="radio"]:checked + label.sell-label {
-    background-color: #dc3545;
-    color: white;
+    box-shadow: 0 2px 5px rgba(40, 167, 69, 0.3);
 }
 
-.order-panel button[type="submit"] {
+.order-panel input[value="Sell"]:checked + label.sell-label {
+    background-color: #dc3545;
+    color: white;
+    box-shadow: 0 2px 5px rgba(220, 53, 69, 0.3);
+}
+
+/* 下單送出按鈕 */
+.btn-submit-order {
     width: 100%;
     padding: 12px;
+    margin-top: 20px;
     border: none;
     border-radius: 4px;
     background-color: #007bff;
@@ -271,90 +394,124 @@ header h1 {
     font-size: 1.1em;
     font-weight: bold;
     cursor: pointer;
+    transition: background 0.2s;
 }
-.order-panel button[type="submit"]:hover {
-    background-color: #0056b3;
-}
+.btn-submit-order:hover { background-color: #0056b3; }
 
-/* 訂單狀態訊息 */
-#order-status-message {
+.order-status-message {
     margin-top: 15px;
-    font-weight: bold;
     padding: 10px;
     border-radius: 4px;
-    display: none; /* 預設隱藏 */
+    font-weight: bold;
     text-align: center;
+    display: none; /* JS 控制顯示 */
 }
-#order-status-message.success {
-    background-color: #d4edda;
-    color: #155724;
-    display: block;
-   
-}
-#order-status-message.error {
-    background-color: #f8d7da;
-    color: #721c24;
-    display: block;
-    
-}
+.order-status-message.success { background-color: #d4edda; color: #155724; display: block; }
+.order-status-message.error { background-color: #f8d7da; color: #721c24; display: block; }
 
-.estimated-amount {
-    font-size: 1.2em;
-    font-weight: bold;
-    color: #333; /* 醒目的深色 */
-    display: block;
-    margin-top: 5px;
-    padding: 10px;
-    background-color: #f7f7f7fd; /* 淺灰色背景 */
-    border-radius: 4px;
-    text-align: left;
-}
-
-/* ----------------------------------
-   (*** 新增：四圖表網格樣式 ***)
-   ---------------------------------- */
-
-/* 舊的單一圖表容器 (我們不再使用它) */
-#tv-chart-widget {
-    min-height: 400px;
-}
-
-/* 新的 2x2 網格容器 */
-#multi-chart-container {
-    display: grid;
-    grid-template-columns: 1fr 1fr; /* 2 欄 */
-    /* 2 列，每列高度 350px (您可以自行調整) */
-    grid-template-rows: 350px 350px; 
-    gap: 15px; /* 圖表間距 */
+/* ============================================================
+   8. 下層區域 - 圖表 (Bottom Section)
+   ============================================================ */
+.bottom-section {
     width: 100%;
-    display: none; /* 預設隱藏，直到使用者點擊 */
+    padding: 0 20px 20px 20px;
+    box-sizing: border-box;
+    margin-top: 20px;
 }
 
-/* 網格中的每一個儲存格 */
+.multi-chart-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 400px 400px;
+    gap: 20px;
+    width: 100%;
+}
+
 .chart-cell {
     position: relative;
-    border: 1px solid #eee;
+    border: 1px solid #ddd;
     border-radius: 4px;
-    overflow: hidden; /* 確保 TradingView Widget 不會溢出 */
+    background: #fff;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
 }
 
-/* 圖表標籤 (1分, 30分...) */
 .chart-label {
     position: absolute;
-    top: 10px;
-    left: 10px;
-    background: rgba(255, 255, 255, 0.85); /* 半透明背景 */
-    padding: 2px 6px;
-    border-radius: 3px;
-    font-size: 0.9em;
+    top: 10px; left: 10px;
+    background: rgba(255,255,255,0.85);
+    padding: 4px 8px;
+    border-radius: 4px;
     font-weight: bold;
-    z-index: 10; /* 顯示在圖表上方 */
-    pointer-events: none; /* 讓您可以點擊標籤下方的圖表 */
+    z-index: 10;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.1);
 }
 
-/* 讓 TradingView Widget 填滿儲存格 */
-.chart-cell > div[id^="tv-chart-"] {
-    height: 100%;
-    width: 100%;
+/* ============================================================
+   9. 彈出視窗 (Modal)
+   ============================================================ */
+.modal {
+    display: none;
+    position: fixed; 
+    z-index: 2000;
+    left: 0; top: 0;
+    width: 100%; height: 100%; 
+    overflow: auto; 
+    background-color: rgba(0,0,0,0.5);
+    animation: fadeIn 0.3s;
 }
 
+.modal-content {
+    background-color: #fefefe;
+    margin: 15% auto;
+    padding: 20px;
+    border: 1px solid #888;
+    width: 300px;
+    border-radius: 8px;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+    text-align: center;
+}
+
+.close-modal {
+    color: #aaa;
+    float: right;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+}
+.close-modal:hover { color: black; }
+
+.modal-body p {
+    font-size: 1.1em;
+    margin: 10px 0;
+    text-align: left;
+    padding-left: 20px;
+}
+
+.modal-body span { font-weight: bold; color: #0052cc; }
+
+/* ============================================================
+   10. 動畫與 RWD
+   ============================================================ */
+@keyframes flashGreen { from { background-color: #c8e6c9; } to { background-color: transparent; } }
+.flash-green { animation: flashGreen 0.8s ease-out; }
+
+@keyframes flashRed { from { background-color: #ffcdd2; } to { background-color: transparent; } }
+.flash-red { animation: flashRed 0.8s ease-out; }
+
+@media (max-width: 1200px) {
+    .top-section {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+    .filter-panel, .main-content, .order-panel {
+        height: 500px;
+        margin-bottom: 20px;
+    }
+    .multi-chart-grid {
+        grid-template-columns: 1fr;
+        grid-template-rows: repeat(4, 350px);
+    }
+    .hamburger { display: flex; }
+    .nav-menu { display: none; flex-direction: column; position: absolute; top: 60px; left: 0; width: 100%; background: white; border-bottom: 1px solid #ddd; padding: 20px; box-shadow: 0 5px 5px rgba(0,0,0,0.1); }
+    .nav-menu.active { display: flex; }
+}

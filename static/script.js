@@ -1,313 +1,641 @@
 document.addEventListener('DOMContentLoaded', () => {
 
-    // --- 1. 取得所有 DOM 元素 ---
-    const filterForm = document.getElementById('filter-form');
-    const resultsBody = document.getElementById('results-body');
-    const loadingIndicator = document.getElementById('loading-indicator');
+    // ============================================================
+    // 1. 全域變數與初始化
+    // ============================================================
     
-    const chartPlaceholder = document.getElementById('chart-placeholder');
-    const multiChartContainer = document.getElementById('multi-chart-container');
+    // 用於儲存 TradingView Widgets (避免重複建立導致記憶體洩漏)
+    let screenerChartWidgets = [];
+    let positionsChartWidgets = [];
     
-    const orderForm = document.getElementById('order-form');
-    const orderSymbolDisplay = document.getElementById('order-symbol-display');
-    const orderSymbolInput = document.getElementById('order-symbol-input');
-    const orderPriceInput = document.getElementById('order-price-input');
-    const orderStatusMessage = document.getElementById('order-status-message');
+    // 用於儲存篩選器的輪詢計時器
+    let screenerPollTimer = null;
 
-    // (*** 1. 新增：取得 "數量" 和 "預估金額" 欄位 ***)
-    const orderQuantityInput = document.getElementById('order-quantity');
-    const orderEstimatedAmount = document.getElementById('order-estimated-amount');
+    // 用於暫存持倉資料 (供前端篩選排序用)
+    let cachedPositionsData = [];
 
-    // --- 2. 全域變數 ---
-    let currentChartWidgets = [];
-    let priceUpdateTimer = null; 
+    let watchlistChartWidgets = [];
+    let watchlistPollTimer = null;
 
-    // --- (*** 2. 新增：計算金額的核心函式 ***) ---
-    function updateEstimatedAmount() {
-        const price = parseFloat(orderPriceInput.value);
-        const quantity = parseInt(orderQuantityInput.value);
+    // 綁定 Tab 切換
+    const navLinks = document.querySelectorAll('.nav-link');
+    const views = document.querySelectorAll('.view-section');
 
-        // 檢查價格和數量是否都是有效的正數
-        if (!isNaN(price) && !isNaN(quantity) && price > 0 && quantity > 0) {
-            const amount = price * quantity;
-            // 格式化為貨幣 (例如: $ 10,000.00)
-            orderEstimatedAmount.textContent = `${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const codeInput = document.getElementById('ts-code-input');
+    const exchangeBtn = document.getElementById('btn-exchange-code');
+
+    if (exchangeBtn && codeInput) {
+        exchangeBtn.addEventListener('click', () => {
+            const codeVal = codeInput.value.trim();
+            if (!codeVal) {
+                alert("請輸入 Code");
+                return;
+            }
+
+            const originalText = exchangeBtn.textContent;
+            exchangeBtn.textContent = "處理中...";
+            exchangeBtn.disabled = true;
+
+            fetch('/api/manual_exchange', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ code: codeVal })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    alert("成功！Token 已更新並啟動自動刷新機制。");
+                    codeInput.value = ""; // 清空
+                } else {
+                    alert("失敗: " + data.message);
+                }
+            })
+            .catch(err => {
+                alert("連線錯誤");
+                console.error(err);
+            })
+            .finally(() => {
+                exchangeBtn.textContent = originalText;
+                exchangeBtn.disabled = false;
+            });
+        });
+    }
+
+    navLinks.forEach(link => {
+        link.addEventListener('click', (e) => {
+            e.preventDefault();
+            const targetId = link.getAttribute('data-target');
+            if (!targetId) return;
+
+            // UI 切換
+            navLinks.forEach(n => n.classList.remove('active'));
+            link.classList.add('active');
+            
+            views.forEach(v => {
+                v.classList.remove('active');
+                v.style.display = 'none'; // 確保隱藏
+            });
+            
+            const targetView = document.getElementById(targetId);
+            if (targetView) {
+                targetView.classList.add('active');
+                targetView.style.display = 'block';
+            }
+
+            // 如果切換到持倉頁，自動載入資料
+            if (targetId === 'view-positions') {
+                loadAndRenderPositions();
+            }
+            if (targetId === 'view-watchlist') {
+            loadAndRenderWatchlist();
+        }
+        });
+    });
+
+    // ============================================================
+    // 2. 共用功能模組 (下單、圖表、觀察清單)
+    // ============================================================
+
+    /**
+     * [功能] 綁定所有下單表單的事件 (金額計算、送出、加入觀察清單)
+     * 使用 class 選擇器，因為我們現在有兩個下單面板
+     */
+    const orderForms = document.querySelectorAll('.common-order-form');
+    
+    orderForms.forEach(form => {
+        const symbolDisplay = form.querySelector('.order-symbol-display');
+        const symbolInput = form.querySelector('.order-symbol-input');
+        const priceInput = form.querySelector('.order-price-input');
+        const qtyInput = form.querySelector('.order-quantity');
+        const amountDisplay = form.querySelector('.estimated-amount');
+        const statusDiv = form.nextElementSibling; // .order-status-message
+        const addWatchlistBtn = form.parentElement.querySelector('.add-watchlist-btn'); // 假設按鈕在 form 外面或裡面
+
+        // A. 自動計算金額
+        const calcAmount = () => {
+            const p = parseFloat(priceInput.value);
+            const q = parseInt(qtyInput.value);
+            if (!isNaN(p) && !isNaN(q) && p > 0 && q > 0) {
+                amountDisplay.textContent = `$ ${(p * q).toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+            } else {
+                amountDisplay.textContent = '$--';
+            }
+        };
+        priceInput.addEventListener('input', calcAmount);
+        qtyInput.addEventListener('input', calcAmount);
+
+        // B. 送出訂單
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            statusDiv.textContent = '送出中...';
+            statusDiv.className = '';
+            
+            const orderData = {
+                symbol: symbolInput.value,
+                price: priceInput.value,
+                quantity: qtyInput.value,
+                type: form.querySelector('input[name="type"]:checked').value
+            };
+
+            if (!orderData.symbol) {
+                statusDiv.textContent = '錯誤：請先選擇股票';
+                statusDiv.className = 'error';
+                return;
+            }
+
+            fetch('/api/place_order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(orderData)
+            })
+            .then(r => r.json())
+            .then(res => {
+                statusDiv.textContent = res.message;
+                statusDiv.className = res.status === 'success' ? 'success' : 'error';
+            })
+            .catch(err => {
+                statusDiv.textContent = '連線失敗';
+                statusDiv.className = 'error';
+            });
+        });
+
+        // C. 加入觀察清單 (如果按鈕存在)
+        if (addWatchlistBtn) {
+            addWatchlistBtn.addEventListener('click', () => {
+                const sym = symbolInput.value;
+                const prc = priceInput.value;
+                // 這裡簡化處理，只傳基本資料，若需完整資料需擴充邏輯
+                if (!sym) return alert("請先選擇股票");
+                
+                fetch('/api/add_watchlist', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ symbol: sym, price: prc })
+                })
+                .then(r => r.json())
+                .then(res => alert(res.message));
+            });
+        }
+    });
+
+    /**
+     * [功能] 填充 "當前活動頁面" 的下單面板
+     */
+    function populateActiveOrderPanel(symbol, price) {
+        // 找出目前顯示的 View
+        const activeView = document.querySelector('.view-section.active');
+        if (!activeView) return;
+
+        // 找到該 View 裡面的下單表單
+        const form = activeView.querySelector('.common-order-form');
+        if (!form) return;
+
+        const symbolDisplay = form.querySelector('.order-symbol-display');
+        const symbolInput = form.querySelector('.order-symbol-input');
+        const priceInput = form.querySelector('.order-price-input');
+
+        if (symbol) {
+            symbolDisplay.textContent = symbol;
+            symbolInput.value = symbol;
+            // 只有當使用者沒在打字時才更新價格
+            if (document.activeElement !== priceInput) {
+                priceInput.value = parseFloat(price).toFixed(2);
+                // 觸發 input 事件以重算金額
+                priceInput.dispatchEvent(new Event('input'));
+            }
         } else {
-            // 如果輸入無效 (例如空白)，則顯示預設值
-            orderEstimatedAmount.textContent = '--';
+            symbolDisplay.textContent = '--';
+            symbolInput.value = '';
+            priceInput.value = '';
+            priceInput.placeholder = '--';
         }
     }
 
-    // --- (*** 3. 新增：綁定事件監聽器 ***) ---
-    // 當使用者 "手動" 輸入價格或数量時，立即重新計算
-    orderPriceInput.addEventListener('input', updateEstimatedAmount);
-    orderQuantityInput.addEventListener('input', updateEstimatedAmount);
+    /**
+     * [功能] 顯示圖表 (支援指定容器)
+     * @param {string} symbol 股票代號
+     * @param {string} containerId 容器 ID (例如 'multi-chart-container-screener')
+     * @param {Array} widgetStore 用來存 widget 的陣列變數
+     */
+    function showChart(symbol, containerId, widgetStore) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
 
-    // --- 4. 提交 "篩選" 表單的事件 ---
-    filterForm.addEventListener('submit', (event) => {
-        // ... (此函式不變) ...
-        event.preventDefault(); 
-        if (priceUpdateTimer) {
-            clearInterval(priceUpdateTimer);
-            priceUpdateTimer = null;
+        // 顯示容器
+        // 假設 placeholder 是該 container 的前一個兄弟元素 (簡單處理)
+        // 或者直接隱藏所有 placeholder class
+        document.querySelectorAll('.chart-placeholder').forEach(el => el.style.display = 'none');
+        container.style.display = 'grid';
+
+        // 清除舊 Widgets
+        while(widgetStore.length > 0) {
+            const w = widgetStore.pop();
+            if(w) w.remove();
         }
-        const formData = new FormData(filterForm);
+        
+        // 清空並重建 DOM 結構 (確保乾淨)
+        container.innerHTML = ''; 
+        
+        // 交易所判斷
+        const getExchangeSymbol = (s) => {
+            if (['AAPL', 'MSFT', 'GOOGL', 'NVDA', 'TSLA', 'AMD', 'AMZN', 'ELI'].includes(s)) return `NASDAQ:${s}`;
+            if (['JPM', 'V'].includes(s)) return `NYSE:${s}`;
+            return s; 
+        }
+        const tvSymbol = getExchangeSymbol(symbol);
+
+        // 定義 4 個圖表設定
+        const charts = [
+            { label: '15 分', interval: '15' },
+            { label: '日線', interval: 'D' },
+            { label: '週線', interval: 'W' },
+            { label: '月線', interval: 'M' }
+        ];
+
+        charts.forEach((cfg, index) => {
+            // 建立外層 Cell
+            const cell = document.createElement('div');
+            cell.className = 'chart-cell';
+            
+            // 建立 Label
+            const label = document.createElement('div');
+            label.className = 'chart-label';
+            label.textContent = cfg.label;
+            cell.appendChild(label);
+
+            // 建立 TradingView 容器 ID
+            const divId = `${containerId}-tv-${index}`;
+            const tvDiv = document.createElement('div');
+            tvDiv.id = divId;
+            cell.appendChild(tvDiv);
+
+            container.appendChild(cell);
+
+            // 建立 Widget
+            const widget = new TradingView.widget({
+                "container_id": divId,
+                "symbol": tvSymbol,
+                "interval": cfg.interval,
+                "width": "100%", "height": "100%",
+                "timezone": "Asia/Taipei",
+                "theme": "light", "style": "1", "locale": "zh_TW",
+                "details": true,
+                "studies": ["MASimple@tv-basicstudies"],
+                "hide_top_toolbar": true, "hide_side_toolbar": true,
+                "withdateranges": false, "enable_publishing": false,
+                "allow_symbol_change": false, "save_image": false, "autosize": true
+            });
+            widgetStore.push(widget);
+        });
+    }
+
+
+    // ============================================================
+    // 3. VIEW 1: 篩選器邏輯 (Screener Logic)
+    // ============================================================
+
+    const screenerForm = document.getElementById('filter-form');
+    const screenerBody = document.getElementById('results-body');
+    const screenerLoading = document.getElementById('loading-indicator');
+
+    screenerForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        
+        // 清除輪詢
+        if (screenerPollTimer) {
+            clearInterval(screenerPollTimer);
+            screenerPollTimer = null;
+        }
+
+        // 收集表單
+        const formData = new FormData(screenerForm);
         const filters = {};
         for (const [key, value] of formData.entries()) {
-            if (value !== '') {
-                filters[key] = value;
-            }
+            if (value !== '') filters[key] = value;
         }
-        console.log("正在發送篩選條件到後端:", filters);
-        resultsBody.innerHTML = '';
-        loadingIndicator.style.display = 'block';
-        if (currentChartWidgets.length > 0) {
-            currentChartWidgets.forEach(widget => {
-                if (widget) widget.remove();
-            });
-            currentChartWidgets = [];
-        }
-        multiChartContainer.style.display = 'none';
-        chartPlaceholder.style.display = 'block';
+
+        screenerBody.innerHTML = '';
+        screenerLoading.style.display = 'block';
+
+        // 隱藏圖表
+        document.getElementById('multi-chart-container-screener').style.display = 'none';
+
         fetch('/api/screen', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(filters),
         })
-        .then(response => {
-            if (!response.ok) {
-                 return response.json().then(err => { 
-                     throw new Error(err.error || `HTTP 錯誤 ${response.status}`);
-                 });
-            }
-            return response.json();
-        })
+        .then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error) }))
         .then(data => {
-            loadingIndicator.style.display = 'none';
-            renderResults(data); 
+            screenerLoading.style.display = 'none';
+            renderScreenerTable(data);
         })
-        .catch(error => {
-            console.error('Fetch error:', error);
-            loadingIndicator.style.display = 'none';
-            resultsBody.innerHTML = `<tr><td colspan="4">錯誤：${error.message}</td></tr>`;
+        .catch(err => {
+            screenerLoading.style.display = 'none';
+            screenerBody.innerHTML = `<tr><td colspan="5">錯誤：${err.message}</td></tr>`;
         });
     });
 
-    // --- 5. 提交 "下單" 表單的事件 ---
-    orderForm.addEventListener('submit', (event) => {
-        // ... (此函式不變) ...
-        event.preventDefault(); 
-        orderStatusMessage.textContent = '正在送出訂單...';
-        orderStatusMessage.className = '';
-        orderStatusMessage.classList.add('success');
-        const orderData = {
-            symbol: orderSymbolInput.value,
-            quantity: orderQuantityInput.value, // (*** 修正：從新變數取得 ***)
-            type: document.querySelector('input[name="type"]:checked').value,
-            price: orderPriceInput.value
-        };
-        if (!orderData.symbol) {
-            orderStatusMessage.textContent = '錯誤：請先選擇一支股票';
-            orderStatusMessage.className = 'error';
-            return;
-        }
-        console.log("正在送出委託:", orderData);
-        fetch('/api/place_order', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(orderData)
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.status === 'success') {
-                orderStatusMessage.textContent = data.message;
-                orderStatusMessage.className = 'success';
-            } else {
-                orderStatusMessage.textContent = `錯誤：${data.message}`;
-                orderStatusMessage.className = 'error';
-            }
-        })
-        .catch(error => {
-            console.error('下單失敗:', error);
-            orderStatusMessage.textContent = '錯誤：無法連接到伺服器';
-            orderStatusMessage.className = 'error';
-        });
-    });
-
-
-    /**
-     * [功能] 渲染表格 (*** 不變 ***)
-     */
-    function renderResults(stocks) {
-        // ... (此函式不變) ...
-        resultsBody.innerHTML = '';
+    function renderScreenerTable(stocks) {
+        screenerBody.innerHTML = '';
         if (stocks.length === 0) {
-            resultsBody.innerHTML = '<tr><td colspan="4">找不到符合條件的股票。</td></tr>';
+            screenerBody.innerHTML = '<tr><td colspan="5">無符合結果</td></tr>';
             return;
         }
-        const currentOrderSymbol = orderSymbolInput.value;
-        let isOrderPanelPopulated = false;
+
         stocks.forEach(stock => {
             const row = document.createElement('tr');
-            row.id = `row-${stock.symbol}`;
+            row.id = `screener-row-${stock.symbol}`; // 唯一 ID
             row.innerHTML = `
                 <td>${stock.symbol}</td>
-                <td id="price-${stock.symbol}">${stock.price}</td>
-                <td id="change-${stock.symbol}">${stock.change}</td>
-                <td id="volume-${stock.symbol}">${stock.volume}</td>
+                <td class="price-cell">${stock.price}</td>
+                <td class="change-cell">${stock.change}</td>
+                <td>${stock.volume}</td>
+                <td>${stock.mid_band}</td>
             `;
+            
             row.addEventListener('click', () => {
-                showTradingViewChart(stock.symbol);
-                populateOrderPanel(stock.symbol, stock.price);
+                // 呼叫共用函式
+                showChart(stock.symbol, 'multi-chart-container-screener', screenerChartWidgets);
+                populateActiveOrderPanel(stock.symbol, stock.price);
             });
-            resultsBody.appendChild(row);
-            if (stock.symbol === currentOrderSymbol) {
-                isOrderPanelPopulated = true;
-            }
+            screenerBody.appendChild(row);
         });
-        if (!isOrderPanelPopulated) {
-            populateOrderPanel(null, null);
-        }
-        const symbolsInTable = stocks.map(s => s.symbol);
-        if (priceUpdateTimer) clearInterval(priceUpdateTimer);
-        updatePrices(symbolsInTable);
-        priceUpdateTimer = setInterval(() => {
-            updatePrices(symbolsInTable);
-        }, 5000); 
+
+        // 啟動輪詢 (僅針對 Screener)
+        const symbols = stocks.map(s => s.symbol);
+        updateScreenerPrices(symbols);
+        screenerPollTimer = setInterval(() => updateScreenerPrices(symbols), 5000);
     }
 
-    /**
-     * [功能] 填充下單面板 (*** 4. 更新：加入 updateEstimatedAmount() ***)
-     */
-    function populateOrderPanel(symbol, price) {
-        if (symbol) {
-            orderSymbolDisplay.textContent = symbol;
-            orderSymbolInput.value = symbol;
-            
-            if (document.activeElement !== orderPriceInput) {
-                orderPriceInput.value = parseFloat(price).toFixed(2);
-            }
-        } else {
-            // 清空面板
-            orderSymbolDisplay.textContent = '--';
-            orderSymbolInput.value = '';
-            orderPriceInput.value = '';
-            orderPriceInput.placeholder = '--';
-        }
-        
-        // (*** 新增 ***)
-        // 不論是填充還是清空，都觸發一次金額計算
-        updateEstimatedAmount();
-    }
-
-
-    /**
-     * [功能] 輪詢以更新價格 (*** 5. 更新：加入 updateEstimatedAmount() ***)
-     */
-    async function updatePrices(symbols) {
-        if (symbols.length === 0) return;
-        
+    // 篩選器專用的價格更新 (包含閃爍特效)
+    async function updateScreenerPrices(symbols) {
+        if (!symbols.length) return;
         try {
-            const response = await fetch('/api/get_quotes', {
+            const res = await fetch('/api/get_quotes', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ symbols: symbols }),
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({symbols})
             });
-            
-            if (!response.ok) return;
-            const quotes = await response.json();
-            const currentOrderSymbol = orderSymbolInput.value;
+            if (!res.ok) return;
+            const quotes = await res.json();
 
-            quotes.forEach(quote => {
-                const symbol = quote.Symbol;
-                const newPrice = parseFloat(quote.Last);
-                const newChangePct = parseFloat(quote.NetChangePct) * 100;
-
-                const priceCell = document.getElementById(`price-${symbol}`);
-                const changeCell = document.getElementById(`change-${symbol}`);
-
-                if (priceCell && changeCell) {
-                    const oldPrice = parseFloat(priceCell.textContent);
-                    priceCell.textContent = newPrice.toFixed(2);
-                    changeCell.textContent = `${newChangePct.toFixed(2)}%`;
+            quotes.forEach(q => {
+                const row = document.getElementById(`screener-row-${q.Symbol}`);
+                if (row) {
+                    const pCell = row.querySelector('.price-cell');
+                    const cCell = row.querySelector('.change-cell');
+                    const newP = parseFloat(q.Last);
                     
-                    if (symbol === currentOrderSymbol) {
-                        if (document.activeElement !== orderPriceInput) {
-                            orderPriceInput.value = newPrice.toFixed(2);
-                            // (*** 新增 ***)
-                            // 只有在 "自動" 更新價格時才觸發計算
-                            updateEstimatedAmount();
-                        }
-                    }
-
-                    // 閃爍效果 (不變)
-                    priceCell.classList.remove('flash-green', 'flash-red');
-                    changeCell.classList.remove('flash-green', 'flash-red');
-                    void priceCell.offsetWidth; 
-                    if (newPrice > oldPrice) {
-                        priceCell.classList.add('flash-green');
-                        changeCell.classList.add('flash-green');
-                    } else if (newPrice < oldPrice) {
-                        priceCell.classList.add('flash-red');
-                        changeCell.classList.add('flash-red');
+                    if (pCell) {
+                        const oldP = parseFloat(pCell.textContent);
+                        pCell.textContent = newP.toFixed(2);
+                        cCell.textContent = `${(parseFloat(q.NetChangePct)).toFixed(2)}%`;
+                        
+                        // 閃爍
+                        pCell.className = 'price-cell'; // reset
+                        void pCell.offsetWidth;
+                        if (newP > oldP) pCell.classList.add('flash-green');
+                        else if (newP < oldP) pCell.classList.add('flash-red');
+                        
+                        // 如果該行是被選中的，順便更新下單面板
+                        // (這裡可以加邏輯判斷是否選中，目前簡化略過)
                     }
                 }
             });
-        } catch (error) {
-            console.error("價格輪詢失敗:", error);
-        }
+        } catch (e) { console.error(e); }
     }
 
-    /**
-     * [功能] 顯示 TradingView 圖表 (*** 不變 ***)
-     */
-    function showTradingViewChart(symbol) {
-        // ... (此函式不變) ...
-        console.log(`正在顯示 4 張圖表: ${symbol}`);
-        chartPlaceholder.style.display = 'none';
-        multiChartContainer.style.display = 'grid';
-        currentChartWidgets.forEach(widget => {
-            if (widget) {
-                widget.remove();
-            }
-        });
-        currentChartWidgets = [];
-        const getExchangeSymbol = (symbol) => {
-            if (['AAPL', 'MSFT', 'GOOGL', 'NVDA', 'TSLA', 'AMD', 'AMZN', 'ELI'].includes(symbol)) {
-                return `NASDAQ:${symbol}`;
-            }
-            if (['JPM', 'V'].includes(symbol)) {
-                return `NYSE:${symbol}`;
-            }
-            return symbol; 
-        }
-        const tradingViewSymbol = getExchangeSymbol(symbol);
-        const chartConfigs = [
-            { id: 'tv-chart-1m', interval: '1' },
-            { id: 'tv-chart-30m', interval: '30' },
-            { id: 'tv-chart-1h', interval: '60' },
-            { id: 'tv-chart-1d', interval: 'D' }
-        ];
-        chartConfigs.forEach(config => {
-            const widget = new TradingView.widget({
-                "container_id": config.id,
-                "symbol": tradingViewSymbol,
-                "interval": config.interval,
-                "width": "100%",
-                "height": "100%",
-                "timezone": "Etc/UTC",
-                "theme": "light",
-                "style": "1",
-                "locale": "zh_TW",
-                "hide_top_toolbar": true,
-                "hide_side_toolbar": true,
-                "withdateranges": false,
-                "enable_publishing": false,
-                "allow_symbol_change": false,
-                "save_image": false,
-                "autosize": true
+
+    // ============================================================
+    // 4. VIEW 2: 持倉邏輯 (Positions Logic)
+    // ============================================================
+
+    const posFilterForm = document.getElementById('positions-filter-form');
+    const posTableBody = document.getElementById('positions-body');
+    const refreshPosBtn = document.getElementById('refresh-positions-btn');
+
+    // 載入並處理
+    function loadAndRenderPositions() {
+        posTableBody.innerHTML = '<tr><td colspan="8">載入中...</td></tr>';
+        
+        fetch('/api/positions')
+            .then(r => r.json())
+            .then(data => {
+                cachedPositionsData = data; // 存入快取
+                applyPositionsFilterAndRender(); // 執行前端篩選渲染
+            })
+            .catch(e => {
+                posTableBody.innerHTML = `<tr><td colspan="8">載入失敗</td></tr>`;
             });
-            currentChartWidgets.push(widget);
+    }
+
+    // 綁定篩選/排序事件
+    posFilterForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        applyPositionsFilterAndRender();
+    });
+    
+    if(refreshPosBtn) {
+        refreshPosBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            loadAndRenderPositions();
         });
     }
+
+    // 核心：持倉的前端篩選與排序
+    function applyPositionsFilterAndRender() {
+        if (!cachedPositionsData.length) {
+            posTableBody.innerHTML = '<tr><td colspan="8">無持倉資料</td></tr>';
+            return;
+        }
+
+        let data = [...cachedPositionsData];
+
+        // 1. 執行篩選 (Client-side Filtering)
+        const filterPrev = document.getElementById('pos_filter_prev_below_mid')?.checked;
+        const filterCurr = document.getElementById('pos_filter_curr_below_mid')?.checked;
+
+        if (filterPrev) {
+            // 昨日收盤 < 中軌 (PrevClose < MidBand)
+            data = data.filter(p => p.PrevClose > 0 && p.MidBand > 0 && p.PrevClose < p.MidBand);
+        }
+        if (filterCurr) {
+            // 當前價格 < 中軌 (Last < MidBand)
+            data = data.filter(p => p.Last > 0 && p.MidBand > 0 && p.Last < p.MidBand);
+        }
+
+        // 2. 執行排序 (Client-side Sorting)
+        const sortVal = document.getElementById('pos-sort-by').value;
+        data.sort((a, b) => {
+            if (sortVal === 'pnl_pct_desc') return b.UnrealizedProfitLossPercent - a.UnrealizedProfitLossPercent;
+            if (sortVal === 'pnl_pct_asc') return a.UnrealizedProfitLossPercent - b.UnrealizedProfitLossPercent;
+            if (sortVal === 'diff_mid_asc') return Math.abs(a.DiffFromMidPct) - Math.abs(b.DiffFromMidPct); // 絕對值越小越接近
+            return 0;
+        });
+
+        // 3. 渲染
+        posTableBody.innerHTML = '';
+        if (data.length === 0) {
+            posTableBody.innerHTML = '<tr><td colspan="8">無符合條件的持倉</td></tr>';
+            return;
+        }
+
+        data.forEach(pos => {
+            const row = document.createElement('tr');
+            const pnlClass = pos.UnrealizedProfitLoss >= 0 ? 'green-text' : 'red-text'; // 需在CSS定義顏色
+            
+            row.innerHTML = `
+                <td>${pos.Symbol}</td>
+                <td>${pos.LongShort}</td>
+                <td>${pos.Quantity}</td>
+                <td>${pos.AveragePrice.toFixed(2)}</td>
+                <td>${pos.Last.toFixed(2)}</td>
+                <td style="font-weight:bold; color:${pos.UnrealizedProfitLoss>=0?'#28a745':'#dc3545'}">
+                    ${pos.UnrealizedProfitLossPercent.toFixed(2)}%
+                </td>
+                <td>${pos.MidBand ? pos.MidBand.toFixed(2) : '--'}</td>
+                <td>${pos.DiffFromMidPct ? pos.DiffFromMidPct.toFixed(2) : '--'}%</td>
+            `;
+
+            // 點擊事件
+            row.addEventListener('click', () => {
+                populateActiveOrderPanel(pos.Symbol, pos.Last);
+                showChart(pos.Symbol, 'multi-chart-container-positions', positionsChartWidgets);
+            });
+
+            posTableBody.appendChild(row);
+        });
+    }
+
+    // ============================================================
+    // 5. VIEW 3: 觀察清單邏輯 (Watchlist Logic)
+    // ============================================================
+
+    const watchlistBody = document.getElementById('watchlist-body');
+    const refreshWatchlistBtn = document.getElementById('refresh-watchlist-btn');
+    
+    // Modal 元素
+    const modal = document.getElementById('info-modal');
+    const closeModalSpan = document.querySelector('.close-modal');
+    
+    // 關閉 Modal 事件
+    if (closeModalSpan) {
+        closeModalSpan.onclick = function() { modal.style.display = "none"; }
+    }
+    window.onclick = function(event) {
+        if (event.target == modal) { modal.style.display = "none"; }
+    }
+
+    if (refreshWatchlistBtn) {
+        refreshWatchlistBtn.addEventListener('click', loadAndRenderWatchlist);
+    }
+
+    function loadAndRenderWatchlist() {
+        watchlistBody.innerHTML = '<tr><td colspan="5">載入中...</td></tr>';
+        
+        fetch('/api/get_watchlist')
+            .then(r => r.json())
+            .then(data => {
+                renderWatchlistTable(data);
+            })
+            .catch(e => {
+                watchlistBody.innerHTML = '<tr><td colspan="5">載入失敗</td></tr>';
+            });
+    }
+
+    function renderWatchlistTable(stocks) {
+        watchlistBody.innerHTML = '';
+        if (!stocks || stocks.length === 0) {
+            watchlistBody.innerHTML = '<tr><td colspan="5">清單為空</td></tr>';
+            return;
+        }
+
+        stocks.forEach(stock => {
+            const row = document.createElement('tr');
+            row.id = `watchlist-row-${stock.symbol}`;
+            
+            // (*** 修改這裡：表格顯示 "最新" 中軌 ***)
+            // 使用我們剛在後端新增的 latest_mid_band 欄位
+            const latestMidDisplay = stock.latest_mid_band ? parseFloat(stock.latest_mid_band).toFixed(2) : '--';
+
+            row.innerHTML = `
+                <td>${stock.symbol}</td>
+                <td class="wl-price">${stock.price}</td>
+                <td class="wl-change">${stock.change}</td>
+                <td class="wl-volume">--</td>
+                <td>${latestMidDisplay}</td>  `;
+
+            row.addEventListener('click', () => {
+                const currentPrice = row.querySelector('.wl-price').textContent;
+                populateActiveOrderPanel(stock.symbol, currentPrice);
+                showChart(stock.symbol, 'multi-chart-container-watchlist', watchlistChartWidgets);
+
+                // (*** 這裡不需要改 ***)
+                // showSavedDataModal 會讀取 stock.mid_band (這是 json 裡的舊資料)
+                showSavedDataModal(stock);
+            });
+
+            watchlistBody.appendChild(row);
+        });
+
+        // 啟動輪詢 (更新 Watchlist 的現價)
+        const symbols = stocks.map(s => s.symbol);
+        if (watchlistPollTimer) clearInterval(watchlistPollTimer);
+        updateWatchlistPrices(symbols); // 立即執行一次
+        watchlistPollTimer = setInterval(() => updateWatchlistPrices(symbols), 5000);
+    }
+
+    // 顯示 Modal
+    function showSavedDataModal(stock) {
+        document.getElementById('modal-symbol').textContent = stock.symbol;
+        document.getElementById('modal-time').textContent = stock.timestamp || '--';
+        
+        document.getElementById('modal-saved-price').textContent = stock.price;
+        document.getElementById('modal-saved-change').textContent = stock.change;
+        document.getElementById('modal-saved-mid').textContent = stock.mid_band;
+        
+        modal.style.display = "block";
+    }
+
+    // Watchlist 專用的價格輪詢
+    async function updateWatchlistPrices(symbols) {
+        if (!symbols.length) return;
+        try {
+            const res = await fetch('/api/get_quotes', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({symbols})
+            });
+            if (!res.ok) return;
+            const quotes = await res.json();
+
+            quotes.forEach(q => {
+                const row = document.getElementById(`watchlist-row-${q.Symbol}`);
+                if (row) {
+                    const pCell = row.querySelector('.wl-price');
+                    const cCell = row.querySelector('.wl-change');
+                    const vCell = row.querySelector('.wl-volume');
+                    const newP = parseFloat(q.Last);
+
+                    if (pCell) {
+                        const oldP = parseFloat(pCell.textContent);
+                        pCell.textContent = newP.toFixed(2);
+                        cCell.textContent = `${(parseFloat(q.NetChangePct)).toFixed(2)}%`;
+                        
+                        // 格式化成交量 (例如 12000 -> 12k)
+                        const vol = parseInt(q.Volume);
+                        vCell.textContent = vol > 1000 ? `${Math.floor(vol/1000)}k` : vol;
+
+                        // 閃爍特效
+                        pCell.className = 'wl-price'; // reset
+                        void pCell.offsetWidth;
+                        if (newP > oldP) pCell.classList.add('flash-green');
+                        else if (newP < oldP) pCell.classList.add('flash-red');
+                    }
+                }
+            });
+        } catch (e) { console.error(e); }
+    }
+
 });

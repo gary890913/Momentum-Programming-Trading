@@ -8,152 +8,315 @@
 </head>
 <body>
 
-    <header>
-        <img src="{{ url_for('static', filename='stock_icon.png') }}" alt="Stock Icon" class="header-icon">
-        <h1>Momentum Programming Trading</h1>
-    </header>
-
-    <div class="container">
-        
-        <aside class="filter-panel">
-            <h2>篩選條件</h2>
-            
-            <form id="filter-form">
-                
-                <h3>第一階段篩選</h3>
-                <label>成交量 (Volume):</label>
-                <div>
-                    <input type="radio" id="vol100k" name="volume" value="100000">
-                    <label for="vol100k">> 100,000</label>
-                </div>
-                <div>
-                    <input type="radio" id="vol200k" name="volume" value="200000" checked>
-                    <label for="vol200k">> 200,000</label>
-                </div>
-                
-                <div class="filter-group">
-                    <input type="checkbox" id="cap" name="cap" value="500000000" checked>
-                    <label for="cap">CAP > 500 million</label>
-                </div>
-                <div class="filter-group">
-                    <input type="checkbox" id="momentum" name="momentum" value="1" checked>
-                    <label for="momentum">開盤後漲幅 > 1%</label>
-                </div>
-                <div class="filter-group">
-                    <input type="checkbox" id="price" name="price" value="10" checked>
-                    <label for="price">價格 > $10</label>
-                </div>
-
-                <h3>第二階段篩選</h3>
-                <div class="filter-group">
-                    <input type="checkbox" id="stage2_prev_close" name="stage2_prev_close">
-                    <label for="stage2_prev_close">前一日收盤價 &lt; 中軌</label>
-                </div>
-                <div class="filter-group">
-                    <input type="checkbox" id="stage2_breakout" name="stage2_breakout">
-                    <label for="stage2_breakout">當日突破 > 中軌</label>
-                </div>
-
-                <h3>排序依據</h3>
-                <select id="sort-by" name="sort_by">
-                    <option value="momentum_desc">依漲幅% (高至低)</option>
-                    <option value="volume_desc">依成交量 (高至低)</option>
-                </select>
-
-                <button type="submit">開始篩選</button>
-            </form>
-        </aside>
-
-        <main class="main-content">
-            <h2>篩選結果</h2>
-            <p id="loading-indicator" style="display: none;">正在從後端擷取資料...</p>
-            
-            <div id="results-container">
-                <table id="results-table">
-                    <thead>
-                        <tr>
-                            <th>股票代號</th>
-                            <th>價格</th>
-                            <th>漲幅%</th>
-                            <th>成交量</th>
-                        </tr>
-                    </thead>
-                    <tbody id="results-body"></tbody>
-                </table>
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-brand">
+                <img src="{{ url_for('static', filename='stock_icon.png') }}" alt="Icon" class="header-icon">
+                <h1>Momentum Programming Trading</h1>
             </div>
+            <button class="hamburger" id="hamburger-btn"><span></span><span></span><span></span></button>
+            <ul class="nav-menu" id="nav-menu">
+                <li><a href="#" class="nav-link active" data-target="view-screener">篩選器</a></li>
+                <li><a href="#" class="nav-link" data-target="view-positions">帳戶持倉</a></li>
+                <li><a href="#" class="nav-link" data-target="view-watchlist">觀察清單</a></li>
+                
+                <li class="token-input-group" style="display: flex; align-items: center; gap: 5px;">
+                    <input type="text" id="ts-code-input" placeholder="貼上 Code" style="width: 120px; padding: 5px; border-radius: 4px; border: 1px solid #ccc;">
+                    <button id="btn-exchange-code" style="background:#28a745; color:white; border:none; padding:6px 12px; border-radius:4px; cursor:pointer; font-weight:bold;">
+                        換 Token
+                    </button>
+                </li>
+            </ul>
+            </ul>
+        </div>
+    </nav>
 
-            
-            <div id="chart-preview-container">
-    
-                <div id="multi-chart-container">
-                    <div class="chart-cell">
-                        <div id="tv-chart-1m"></div>
-                        <div class="chart-label">1 分</div>
+    <div id="view-screener" class="view-section active">
+        <div class="top-section">
+            <aside class="filter-panel">
+                <h2>篩選條件</h2>
+                <form id="filter-form">
+                    <h3>第一階段篩選</h3>
+                    <label>成交量 (Volume):</label>
+                    <div>
+                        <input type="radio" id="vol100k" name="volume" value="100000">
+                        <label for="vol100k">> 100,000</label>
                     </div>
-                    <div class="chart-cell">
-                        <div id="tv-chart-30m"></div>
-                        <div class="chart-label">30 分</div>
+                    <div>
+                        <input type="radio" id="vol200k" name="volume" value="200000" checked>
+                        <label for="vol200k">> 200,000</label>
                     </div>
-                    <div class="chart-cell">
-                        <div id="tv-chart-1h"></div>
-                        <div class="chart-label">1 小時</div>
-                    </div>
-                    <div class="chart-cell">
-                        <div id="tv-chart-1d"></div>
-                        <div class="chart-label">天</div>
-                    </div>
-                </div>
-                
-                <p id="chart-placeholder">請從上方列表點擊一支股票以查看圖表。</p>
-
-            </div>
-
-            <div id="single-chart-container" style="display: none;">
-                <div id="tv-single-chart"></div>
-    
-    <p id="chart-placeholder">請從上方列表點擊一支股票以查看圖表。</p>
-
-</div>
-        </main>
-
-        <aside class="order-panel" id="order-panel">
-            <h2>下單</h2>
-            <form id="order-form">
-                
-                <div class="form-group">
-                    <label>股票代號</label>
-                    <span id="order-symbol-display">--</span>
-                    <input type="hidden" id="order-symbol-input" name="symbol">
-                </div>
-                
-                <div class="form-group">
-                    <label for="order-price-input">價格</label>
-                    <input type="number" step="0.01" id="order-price-input" name="price" placeholder="--">
-                </div>
-                
-                <div class="form-group">
-                    <label for="order-quantity">數量 (股)</label>
-                    <input type="number" id="order-quantity" name="quantity" value="100" min="1">
-                </div>
-
-                <div class="form-group">
-                    <label>預估金額 (USD)</label>
-                    <span id="order-estimated-amount" class="estimated-amount">$--</span>
-                </div>
-                
-                <div class="form-group order-type">
-                    <input type="radio" id="order-type-buy" name="type" value="Buy" checked>
-                    <label for="order-type-buy" class="buy-label">買進</label>
                     
-                    <input type="radio" id="order-type-sell" name="type" value="Sell">
-                    <label for="order-type-sell" class="sell-label">賣出</label>
-                </div>
-                
-                <button type="submit" id="submit-order-btn">送出</button>
-            </form>
-            <div id="order-status-message"></div>
-        </aside>
+                    <div class="filter-group">
+                        <input type="checkbox" id="cap" name="cap" value="500000000" checked>
+                        <label for="cap">CAP > 500M</label>
+                    </div>
+                    
+                    <div class="filter-row-item">
+                        <input type="checkbox" id="momentum" name="momentum" checked>
+                        <label for="momentum">開盤漲幅 > </label>
+                        <input type="number" id="momentum_threshold" name="momentum_threshold" value="1" step="0.1" class="input-sm">%
+                    </div>
+                    
+                    <div class="filter-group">
+                        <input type="checkbox" id="price" name="price" value="10" checked>
+                        <label for="price">價格 > $10</label>
+                    </div>
 
+                    <h3>第二階段篩選</h3>
+                    <div class="filter-group">
+                        <input type="checkbox" id="stage2_prev_close" name="stage2_prev_close">
+                        <label for="stage2_prev_close">昨收 < 中軌</label>
+                    </div>
+                    <div class="filter-group">
+                        <input type="checkbox" id="stage2_gt_2d" name="stage2_gt_2d">
+                        <label for="stage2_gt_2d">現價 > 兩日前收</label>
+                    </div>
+
+                    <div class="filter-group" style="display: flex; align-items: center; gap: 5px;">
+                        <input type="checkbox" id="stage2_near_mid" name="stage2_near_mid">
+                        
+                        <label for="stage2_near_mid" style="margin-bottom: 0;">接近中軌 :</label>
+                        
+                        <input type="number" id="atr_multiplier" name="atr_multiplier" value="0.5" step="0.1" min="0.1" class="input-sm" style="width: 60px;">
+                        <span>x ATR</span>
+                    </div>
+
+                    <div class="filter-group">
+                        <input type="checkbox" id="stage2_breakout" name="stage2_breakout">
+                        <label for="stage2_breakout">當日突破中軌</label>
+                    </div>
+
+                    <h3>排序依據</h3>
+                    <select id="sort-by" name="sort_by">
+                        <option value="momentum_desc">依漲幅%</option>
+                        <option value="volume_desc">依成交量</option>
+                    </select>
+
+                    <button type="submit" class="btn-primary">開始篩選</button>
+                </form>
+            </aside>
+
+            <main class="main-content">
+                <h2>篩選結果</h2>
+                <p id="loading-indicator" style="display: none;">載入中...</p>
+                <div id="results-container">
+                    <table id="results-table">
+                        <thead>
+                            <tr>
+                                <th>代號</th><th>價格</th><th>漲幅%</th><th>成交量</th><th>中軌</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-body"></tbody>
+                    </table>
+                </div>
+            </main>
+
+            <aside class="order-panel" id="order-panel-screener">
+                <h2>下單面板</h2>
+                <form class="common-order-form"> 
+                    <div class="form-group"><label>代號:</label><span class="order-symbol-display">--</span><input type="hidden" name="symbol" class="order-symbol-input"></div>
+                    
+                    <div class="form-group">
+                        <label>價格類型:</label>
+                        <div style="display: flex; gap: 15px;">
+                            <div>
+                                <input type="radio" id="price-type-market-scr" name="price_type" value="market" checked>
+                                <label for="price-type-market-scr" style="display:inline; font-weight:normal;">市價</label>
+                            </div>
+                            <div>
+                                <input type="radio" id="price-type-limit-scr" name="price_type" value="limit">
+                                <label for="price-type-limit-scr" style="display:inline; font-weight:normal;">限價</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group"><input type="number" step="0.01" name="price" class="order-price-input" placeholder="價格"></div>
+                    <div class="form-group"><label>數量:</label><input type="number" name="quantity" class="order-quantity" value="100"></div>
+                    <div class="form-group"><span class="estimated-amount">$--</span></div>
+                    
+                    <div class="form-group order-type">
+                        <input type="radio" id="scr-buy" name="type" value="Buy" checked>
+                        <label for="scr-buy" class="buy-label">買入</label>
+                        <input type="radio" id="scr-sell" name="type" value="Sell">
+                        <label for="scr-sell" class="sell-label">賣出</label>
+                    </div>
+                    
+                    <button type="submit" class="btn-submit-order">送出訂單</button>
+                    <button type="button" class="add-watchlist-btn btn-secondary">加入觀察清單</button>
+                </form>
+                <div class="order-status-message"></div>
+            </aside>
+        </div>
+
+        <div class="bottom-section">
+            <div id="multi-chart-container-screener" class="multi-chart-grid">
+                <p class="text-center-p">點擊股票顯示圖表</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="view-positions" class="view-section">
+        <div class="top-section">
+            
+            <aside class="filter-panel">
+                <h2>持倉篩選 & 排序</h2>
+                <form id="positions-filter-form">
+                    <h3>篩選條件</h3>
+                    <div class="filter-group">
+                        <input type="checkbox" id="pos_filter_prev_below_mid" name="prev_below_mid">
+                        <label for="pos_filter_prev_below_mid">昨日收盤 < 中軌</label>
+                    </div>
+                    <div class="filter-group">
+                        <input type="checkbox" id="pos_filter_curr_below_mid" name="curr_below_mid">
+                        <label for="pos_filter_curr_below_mid">當前價格 < 中軌</label>
+                    </div>
+
+                    <h3>排序依據</h3>
+                    <select id="pos-sort-by" name="sort_by">
+                        <option value="pnl_pct_desc">損益率 (高至低)</option>
+                        <option value="pnl_pct_asc">損益率 (低至高)</option>
+                        <option value="diff_mid_asc">距中軌 % (近至遠)</option>
+                    </select>
+
+                    <button type="submit" class="btn-primary">套用篩選</button>
+                </form>
+                <button id="refresh-positions-btn" class="btn-secondary">重新整理持倉</button>
+            </aside>
+
+            <main class="main-content">
+                <h2>目前持倉</h2>
+                <div id="positions-container">
+                    <table id="positions-table">
+                        <thead>
+                            <tr>
+                                <th>代號</th><th>方向</th><th>數量</th><th>成本</th><th>現價</th><th>損益%</th><th>中軌</th><th>距中軌%</th>
+                            </tr>
+                        </thead>
+                        <tbody id="positions-body"></tbody>
+                    </table>
+                </div>
+            </main>
+
+            <aside class="order-panel" id="order-panel-positions">
+                <h2>快速下單</h2>
+                <form class="common-order-form"> 
+                    <div class="form-group"><label>代號:</label><span class="order-symbol-display">--</span><input type="hidden" name="symbol" class="order-symbol-input"></div>
+                    
+                    <div class="form-group">
+                        <label>價格類型:</label>
+                        <div style="display: flex; gap: 15px;">
+                            <div>
+                                <input type="radio" id="price-type-market-pos" name="price_type" value="market" checked>
+                                <label for="price-type-market-pos" style="display:inline; font-weight:normal;">市價</label>
+                            </div>
+                            <div>
+                                <input type="radio" id="price-type-limit-pos" name="price_type" value="limit">
+                                <label for="price-type-limit-pos" style="display:inline; font-weight:normal;">限價</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group"><input type="number" step="0.01" name="price" class="order-price-input" placeholder="價格"></div>
+                    <div class="form-group"><label>數量:</label><input type="number" name="quantity" class="order-quantity" value="100"></div>
+                    <div class="form-group"><span class="estimated-amount">$--</span></div>
+                    
+                    <div class="form-group order-type">
+                        <input type="radio" id="pos-buy" name="type" value="Buy" checked>
+                        <label for="pos-buy" class="buy-label">買入</label>
+                        <input type="radio" id="pos-sell" name="type" value="Sell">
+                        <label for="pos-sell" class="sell-label">賣出</label>
+                    </div>
+                    <button type="submit" class="btn-submit-order">送出訂單</button>
+                </form>
+                <div class="order-status-message"></div>
+            </aside>
+        </div>
+
+        <div class="bottom-section">
+             <div id="multi-chart-container-positions" class="multi-chart-grid">
+                 <p class="text-center-p">點擊持倉顯示圖表</p>
+             </div>
+        </div>
+    </div>
+
+    <div id="view-watchlist" class="view-section">
+        <div class="top-section">
+            <aside class="filter-panel">
+                <h2>觀察清單管理</h2>
+                <p>這裡顯示您儲存的股票。</p>
+                <button id="refresh-watchlist-btn" class="btn-secondary">重新整理</button>
+            </aside>
+
+            <main class="main-content">
+                <h2>我的觀察清單</h2>
+                <div id="watchlist-container">
+                    <table id="watchlist-table">
+                        <thead>
+                            <tr>
+                                <th>代號</th><th>現價 (Live)</th><th>漲幅% (Live)</th><th>成交量 (Live)</th><th>中軌</th>
+                            </tr>
+                        </thead>
+                        <tbody id="watchlist-body"></tbody>
+                    </table>
+                </div>
+            </main>
+
+            <aside class="order-panel" id="order-panel-watchlist">
+                <h2>快速下單</h2>
+                <form class="common-order-form"> 
+                    <div class="form-group"><label>代號:</label><span class="order-symbol-display">--</span><input type="hidden" name="symbol" class="order-symbol-input"></div>
+                    
+                    <div class="form-group">
+                        <label>價格類型:</label>
+                        <div style="display: flex; gap: 15px;">
+                            <div>
+                                <input type="radio" id="price-type-market-wl" name="price_type" value="market" checked>
+                                <label for="price-type-market-wl" style="display:inline; font-weight:normal;">市價</label>
+                            </div>
+                            <div>
+                                <input type="radio" id="price-type-limit-wl" name="price_type" value="limit">
+                                <label for="price-type-limit-wl" style="display:inline; font-weight:normal;">限價</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-group"><input type="number" step="0.01" name="price" class="order-price-input" placeholder="價格"></div>
+                    <div class="form-group"><label>數量:</label><input type="number" name="quantity" class="order-quantity" value="100"></div>
+                    <div class="form-group"><span class="estimated-amount">$--</span></div>
+                    
+                    <div class="form-group order-type">
+                        <input type="radio" id="wl-buy" name="type" value="Buy" checked>
+                        <label for="wl-buy" class="buy-label">買入</label>
+                        <input type="radio" id="wl-sell" name="type" value="Sell">
+                        <label for="wl-sell" class="sell-label">賣出</label>
+                    </div>
+                    <button type="submit" class="btn-submit-order">送出訂單</button>
+                </form>
+                <div class="order-status-message"></div>
+            </aside>
+        </div>
+
+        <div class="bottom-section">
+             <div id="multi-chart-container-watchlist" class="multi-chart-grid">
+                 <p class="text-center-p">點擊股票顯示圖表</p>
+             </div>
+        </div>
+    </div>
+
+    <div id="info-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-modal">&times;</span>
+            <h2 id="modal-symbol">AAPL</h2>
+            <div class="modal-body">
+                <p><strong>加入時間:</strong> <span id="modal-time">--</span></p>
+                <hr>
+                <h3>當時記錄數據</h3>
+                <p>價格: <span id="modal-saved-price">--</span></p>
+                <p>漲幅: <span id="modal-saved-change">--</span></p>
+                <p>中軌: <span id="modal-saved-mid">--</span></p>
+            </div>
+        </div>
     </div>
 
     <script src="https://s3.tradingview.com/tv.js"></script>
