@@ -24,7 +24,8 @@ try:
         fetch_capital_data,
         fetch_daily_data,
         fetch_minute_bars,
-        fetch_live_quotes,  # <--- (*** 1. 匯入新函式 ***)
+        fetch_live_quotes, 
+        execute_tradestation_order,
         fetch_account_positions,
         TZ_ET,
         TZ_UTC,
@@ -116,48 +117,6 @@ def get_live_quotes():
     # 將 API 回應直接回傳給前端
     return jsonify(quotes_data)
     
-# --- (*** 這就是您的新「下單」路由 ***) ---
-@app.route('/api/place_order', methods=['POST'])
-def place_order():
-    """
-    (API 路由)
-    接收前端的模擬下單請求，並寫入 txt 檔案。
-    """
-    try:
-        # 1. 從前端接收訂單 JSON
-        order = request.json
-        
-        symbol = order.get('symbol')
-        quantity = order.get('quantity')
-        order_type = order.get('type')
-        price = order.get('price') # 這是使用者輸入的價格
-
-        if not all([symbol, quantity, order_type, price]):
-            return jsonify({"status": "error", "message": "訂單資料不完整"}), 400
-
-        # 2. 建立日誌條目
-        # 取得目前時間 (台北時間)
-        now_taipei = datetime.now(pytz.timezone('Asia/Taipei'))
-        timestamp = now_taipei.strftime('%Y-%m-%d %H:%M:%S')
-        
-        # 確保 order_logs 資料夾存在
-        os.makedirs('order_logs', exist_ok=True)
-        log_file = os.path.join('order_logs', 'orders.txt')
-
-        log_entry = f"{timestamp} | {order_type.upper()} | {symbol} | {quantity} @ {price}\n"
-
-        # 3. 將訂單附加 (append) 到日誌檔案
-        with open(log_file, 'a', encoding='utf-8') as f:
-            f.write(log_entry)
-
-        print(f"日誌：已記錄訂單 -> {log_entry.strip()}")
-
-        # 4. 回傳成功訊息
-        return jsonify({"status": "success", "message": f"委託送出：{order_type} {symbol} {quantity} 股"})
-
-    except Exception as e:
-        print(f"!!! [Order Error] 記錄訂單時失敗: {e}")
-        return jsonify({"status": "error", "message": "伺服器內部錯誤"}), 500
 
 # --- (*** 新增：加入觀察清單路由 ***) ---
 @app.route('/api/add_watchlist', methods=['POST'])
@@ -305,7 +264,81 @@ def get_positions():
     positions = get_enriched_positions(now_et)
     return jsonify(positions)
 
+@app.route('/api/place_order', methods=['POST'])
+def place_order():
+    """
+    (API 路由) 
+    1. 呼叫 TradeStation API 進行真實下單
+    2. 將結果 (成功/失敗) 寫入文字檔紀錄
+    """
+    try:
+        order = request.json
+        
+        symbol = order.get('symbol')
+        quantity = order.get('quantity')
+        trade_action = order.get('type')       # Buy / Sell
+        price = order.get('price') 
+        order_type = order.get('order_type')   # (*** 新增: market / limit ***)
 
+        if not all([symbol, quantity, trade_action, price, order_type]):
+            return jsonify({"status": "error", "message": "訂單資料不完整"}), 400
+
+        # 1. 執行 TradeStation API 下單
+        # 從 config 取得帳戶 ID，如果沒有則用預設
+        account_id = getattr(config, 'TRADESTATION_ACCOUNT_ID', 'SIM935145F')
+        
+        api_success, api_result = execute_tradestation_order(
+            account_id=account_id,
+            symbol=symbol,
+            quantity=quantity,
+            trade_action=trade_action,
+            order_type=order_type,
+            price=price
+        )
+
+        # 2. 準備寫入日誌的訊息
+        now_taipei = datetime.now(pytz.timezone('Asia/Taipei'))
+        timestamp = now_taipei.strftime('%Y-%m-%d %H:%M:%S')
+        
+        # 根據 API 結果組合訊息
+        if api_success:
+            # API 成功，通常會回傳 OrderID
+            order_ids = [o.get('OrderID') for o in api_result.get('Orders', [])]
+            order_id_str = ",".join(order_ids)
+            status_msg = "SUCCESS"
+            details = f"OrderID: {order_id_str}"
+        else:
+            # API 失敗
+            status_msg = "FAILED"
+            # api_result 在失敗時是錯誤訊息字串
+            details = f"Error: {api_result}"
+
+        # 組合日誌字串
+        # 格式: 時間 | 狀態 | 買賣 | 類型 | 代號 | 數量 @ 價格 | 詳細資訊
+        log_entry = (
+            f"{timestamp} | {status_msg} | {trade_action.upper()} | {order_type.upper()} | "
+            f"{symbol} | {quantity} @ {price} | {details}\n"
+        )
+
+        # 3. 寫入檔案 (保留原本功能)
+        os.makedirs('order_logs', exist_ok=True)
+        log_file = os.path.join('order_logs', 'orders.txt')
+        with open(log_file, 'a', encoding='utf-8') as f:
+            f.write(log_entry)
+
+        print(f"日誌：下單結果 -> {log_entry.strip()}")
+
+        # 4. 回傳給前端
+        if api_success:
+            return jsonify({"status": "success", "message": f"下單成功！ID: {order_id_str}"})
+        else:
+            # 雖然 API 失敗，但我們還是回傳 HTTP 200 給前端，只是 status 是 error
+            # 這樣前端可以顯示 API 傳回的錯誤原因
+            return jsonify({"status": "error", "message": f"下單拒絕: {api_result}"})
+
+    except Exception as e:
+        print(f"!!! [Order Error] 處理訂單時失敗: {e}")
+        return jsonify({"status": "error", "message": "伺服器內部錯誤"}), 500
 
 # ----------------------------------------------------------------
 # 4. 啟動應用程式

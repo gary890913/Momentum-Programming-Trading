@@ -1,0 +1,11 @@
+runtime: python310
+entrypoint: gunicorn -b :$PORT app:app # 假設您的主程式在 app.py，且 Flask 實例名為 app
+
+handlers:
+# 讓 App Engine 處理 static 資料夾內的所有靜態文件 (CSS/JS/圖片)
+- url: /static
+  static_dir: static
+
+# 處理其他所有路由請求，將其路由到您的 Flask 應用程式
+- url: /.*
+  script: auto

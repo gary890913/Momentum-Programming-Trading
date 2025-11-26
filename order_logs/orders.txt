@@ -32,3 +32,13 @@
 2025-11-20 15:38:14 | SELL | FAIL_GT_2D | 100 @ 95.23
 2025-11-20 15:38:18 | SELL | FAIL_GT_2D | 100 @ 95.23
 2025-11-20 15:38:19 | BUY | FAIL_GT_2D | 100 @ 95.23
+2025-11-26 11:25:26 | BUY | NVDA | 100 @ 176.89
+2025-11-26 11:29:12 | FAILED | BUY | MARKET | NVDA | 100 @ 871.17 | Error: {"Error":"BadRequest","Message":"Failed to build order: Invalid account for the asset type."}
+
+2025-11-26 11:29:47 | FAILED | BUY | MARKET | NVDA | 100 @ 871.17 | Error: {"Error":"BadRequest","Message":"Failed to build order: Invalid account for the asset type."}
+
+2025-11-26 11:29:55 | FAILED | BUY | MARKET | NVDA | 100 @ 871.17 | Error: {"Error":"BadRequest","Message":"Failed to build order: Invalid account for the asset type."}
+
+2025-11-26 11:30:54 | SUCCESS | BUY | MARKET | MNQZ25 | 100 @ 25178.50 | OrderID: 924296036
+2025-11-26 11:30:59 | SUCCESS | SELL | MARKET | MNQZ25 | 100 @ 25178.50 | OrderID: 924296038
+2025-11-26 11:31:04 | SUCCESS | SELL | LIMIT | MNQZ25 | 100 @ 25178.48 | OrderID: 924296040

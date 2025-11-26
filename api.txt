@@ -32,3 +32,5 @@ curl --request POST \
 curl --request GET \
   --url 'https://api.tradestation.com/v3/marketdata/barcharts/MSFT' \
   --header 'Authorization: Bearer TOKEN'
+
+@pergo1234

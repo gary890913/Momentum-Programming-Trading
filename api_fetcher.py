@@ -210,3 +210,46 @@ def fetch_account_positions():
         if not response.ok: return []
         return response.json().get('Positions', [])
     except Exception: return []
+
+# 4. 下單執行函式 (*** 新增 ***)
+# ----------------------------------------------------------------
+def execute_tradestation_order(account_id, symbol, quantity, trade_action, order_type, price=None):
+    """
+    發送真實訂單到 TradeStation (模擬環境)
+    - order_type: 'market' 或 'limit'
+    - trade_action: 'BUY' 或 'SELL'
+    """
+    # 模擬環境下單 URL
+    url = "https://sim-api.tradestation.com/v3/orderexecution/orders"
+    
+    # 1. 建構基礎 Payload
+    payload = {
+        "AccountID": account_id,
+        "Symbol": symbol,
+        "Quantity": str(quantity),
+        "TradeAction": trade_action.upper(), # 轉大寫 (BUY/SELL)
+        "Route": "Intelligent"
+    }
+
+    # 2. 根據市價/限價調整 Payload
+    if order_type == "market":
+        payload["OrderType"] = "Market"
+        payload["TimeInForce"] = {"Duration": "DAY"} # 市價單通常是當日有效
+    
+    elif order_type == "limit":
+        payload["OrderType"] = "Limit"
+        payload["LimitPrice"] = str(price)
+        payload["TimeInForce"] = {"Duration": "GTC"} # 限價單依您的範例設為 GTC (取消前有效)
+    
+    try:
+        # 使用 make_api_request 自動處理 Token 刷新
+        # 注意：這裡是 POST 請求，且需要 json=payload
+        response = make_api_request('POST', url, json=payload, timeout=10)
+        
+        if response.ok:
+            return True, response.json() # 回傳: (成功, API回應資料)
+        else:
+            return False, response.text  # 回傳: (失敗, 錯誤訊息)
+            
+    except Exception as e:
+        return False, str(e)

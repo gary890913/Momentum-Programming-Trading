@@ -129,12 +129,14 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             statusDiv.textContent = '送出中...';
             statusDiv.className = '';
-            
+            const priceTypeInput = form.querySelector('input[name="price_type"]:checked');
+            const priceType = priceTypeInput ? priceTypeInput.value : 'market'; // 預設 market
             const orderData = {
                 symbol: symbolInput.value,
                 price: priceInput.value,
                 quantity: qtyInput.value,
-                type: form.querySelector('input[name="type"]:checked').value
+                type: form.querySelector('input[name="type"]:checked').value, // Buy/Sell
+                order_type: priceType // (*** 新增：傳送 'market' 或 'limit' ***)
             };
 
             if (!orderData.symbol) {

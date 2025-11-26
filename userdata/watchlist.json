@@ -7,6 +7,13 @@
         "timestamp": "2025-11-20T14:30:00Z"
         
     },
+    "MNQZ25": {
+        "symbol": "MNQZ25",
+        "price": 95.23,
+        "change": "5.81%",
+        "mid_band": 100,
+        "timestamp": "2025-11-20T14:30:00Z"
+    },
     "FAIL_GT_2D": {
         "symbol": "FAIL_GT_2D",
         "price": 95.23,

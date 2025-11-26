@@ -2,3 +2,5 @@ requests
 pytz
 Flask
 massive
+gunicorn
+flask-cors
