@@ -4,3 +4,5 @@ Flask
 massive
 gunicorn
 flask-cors
+google-cloud-storage
+apscheduler

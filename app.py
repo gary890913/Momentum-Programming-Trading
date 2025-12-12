@@ -5,10 +5,11 @@ import sys
 import os
 import webbrowser
 from flask import Flask, jsonify, request, render_template
-from datetime import datetime, time
+from datetime import datetime, time,timedelta
 import pytz
 import json
 import config
+from storage_manager import load_json, save_json, append_text
 # ----------------------------------------------------------------
 # 1. 載入 "業務邏輯層" 和 "資料存取層"
 # ----------------------------------------------------------------
@@ -26,6 +27,7 @@ try:
         fetch_minute_bars,
         fetch_live_quotes, 
         execute_tradestation_order,
+        start_token_scheduler,
         fetch_account_positions,
         TZ_ET,
         TZ_UTC,
@@ -138,13 +140,7 @@ def add_watchlist():
         file_path = os.path.join(folder, 'watchlist.json')
 
         # 1. 讀取現有清單
-        watchlist = {}
-        if os.path.exists(file_path):
-            try:
-                with open(file_path, 'r', encoding='utf-8') as f:
-                    watchlist = json.load(f)
-            except json.JSONDecodeError:
-                watchlist = {}
+        watchlist = load_json(file_path, default={})
 
         # (*** 新增：取得目前時間 ***)
         # 這裡使用系統時間，您也可以指定時區例如 pytz.timezone('Asia/Taipei')
@@ -162,8 +158,7 @@ def add_watchlist():
         }
 
         # 3. 寫回檔案
-        with open(file_path, 'w', encoding='utf-8') as f:
-            json.dump(watchlist, f, indent=4, ensure_ascii=False)
+        save_json(file_path, watchlist)
 
         print(f"日誌：已加入觀察清單 -> {symbol} (時間: {now_str})")
         return jsonify({"status": "success", "message": f"{symbol} 已加入觀察清單"})
@@ -198,7 +193,12 @@ def test_api_endpoints():
         results['Daily_API'] = f"FAIL (呼叫時發生例外): {str(e)}"
     try:
         now_et = datetime.now(TZ_ET)
-        today_str = now_et.strftime('%Y-%m-%d')
+        if now_et.time() < MARKET_OPEN_TIME_ET:
+            target_date = now_et - timedelta(days=1)
+        else:
+            target_date = now_et
+            
+        today_str = target_date.strftime('%Y-%m-%d')
         market_open_et = TZ_ET.localize(datetime.strptime(f"{today_str} {MARKET_OPEN_TIME_ET}", '%Y-%m-%d %H:%M:%S'))
         start_utc_str = market_open_et.astimezone(TZ_UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
         data = fetch_minute_bars(TEST_SYMBOL, start_utc_str, None)
@@ -224,8 +224,7 @@ def get_watchlist():
         if not os.path.exists(file_path):
             return jsonify([])
 
-        with open(file_path, 'r', encoding='utf-8') as f:
-            watchlist_data = json.load(f)
+        watchlist_data = load_json(file_path, default={})
         
         if not watchlist_data:
             return jsonify([])
@@ -323,9 +322,7 @@ def place_order():
         # 3. 寫入檔案 (保留原本功能)
         os.makedirs('order_logs', exist_ok=True)
         log_file = os.path.join('order_logs', 'orders.txt')
-        with open(log_file, 'a', encoding='utf-8') as f:
-            f.write(log_entry)
-
+        append_text(log_file, log_entry)
         print(f"日誌：下單結果 -> {log_entry.strip()}")
 
         # 4. 回傳給前端
@@ -347,7 +344,7 @@ def place_order():
 if __name__ == '__main__':
     print("正在啟動 Flask 伺服器...")
     print("您的股票篩選器將在 http://127.0.0.1:8080 上開啟")
-    
+    start_token_scheduler()
     webbrowser.open_new("http://127.0.0.1:8080")
     
     app.run(debug=False, port=8080, use_reloader=False)

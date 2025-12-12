@@ -299,7 +299,44 @@ document.addEventListener('DOMContentLoaded', () => {
     const screenerForm = document.getElementById('filter-form');
     const screenerBody = document.getElementById('results-body');
     const screenerLoading = document.getElementById('loading-indicator');
+    // ============================================================
+    // (*** 新增：測試按鈕邏輯 ***)
+    // ============================================================
+    const debugBtn = document.getElementById('debug-test-btn');
+    if (debugBtn) {
+        debugBtn.addEventListener('click', () => {
+            console.log("啟動測試模式：發送空篩選條件...");
+            
+            // 1. 清除舊結果 & 顯示 Loading
+            screenerBody.innerHTML = '';
+            screenerLoading.style.display = 'block';
+            document.getElementById('multi-chart-container-screener').style.display = 'none';
 
+            // 2. 發送 "空" 的篩選條件 (這樣後端所有 if 判斷都會跳過)
+            fetch('/api/screen', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({}), // <--- 關鍵：傳送空物件
+            })
+            .then(r => r.ok ? r.json() : r.json().then(e => { throw new Error(e.error) }))
+            .then(data => {
+                screenerLoading.style.display = 'none';
+                
+                // 顯示結果
+                if (data.length === 0) {
+                    alert("測試結果：依然沒有股票！\n這代表問題出在 API 抓取 (資料為空或失敗)，而不是篩選邏輯。");
+                } else {
+                    // 為了讓您知道這是測試結果，可以跳個通知
+                    console.log(`測試成功：共抓到 ${data.length} 支股票`);
+                }
+                renderScreenerTable(data);
+            })
+            .catch(err => {
+                screenerLoading.style.display = 'none';
+                screenerBody.innerHTML = `<tr><td colspan="5">錯誤：${err.message}</td></tr>`;
+            });
+        });
+    }
     screenerForm.addEventListener('submit', (event) => {
         event.preventDefault();
         

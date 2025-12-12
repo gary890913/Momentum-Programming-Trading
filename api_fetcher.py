@@ -4,48 +4,48 @@ import requests
 import sys
 import os
 import json
+import threading
 from datetime import datetime, time
 import config 
 import pytz
-
-# --- 1. Token 管理邏輯 (*** 大幅升級 ***) ---
+from storage_manager import load_json, save_json
+# --- 1. Token 管理邏輯 ---
 
 TOKEN_FILE = os.path.join('userdata', 'token.json')
 
 def load_saved_token():
-    """讀取 Access Token"""
-    if os.path.exists(TOKEN_FILE):
-        try:
-            with open(TOKEN_FILE, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                return f"Bearer {data.get('access_token')}"
-        except Exception:
-            pass
+    """嘗試從 userdata/token.json 讀取 Token"""
+    data = load_json(TOKEN_FILE)
+    saved_token = data.get('access_token')
+    
+    if saved_token:
+        print("日誌：已載入儲存的 Token。")
+        return f"Bearer {saved_token}"
+    
     return config.TRADESTATION_TOKEN
 
 def save_tokens(token_data):
     """
-    (*** 新增 ***) 將 API 回傳的完整 JSON (含 access & refresh token) 存檔
+    將 API 回傳的完整 JSON (含 access & refresh token) 存檔
     """
     global TRADESTATION_HEADERS
     
-    os.makedirs('userdata', exist_ok=True)
+    # 讀取舊資料，為了保留舊的 refresh_token (如果 API 沒回傳新的)
+    old_data = load_json(TOKEN_FILE)
     
-    # 存檔
-    with open(TOKEN_FILE, 'w', encoding='utf-8') as f:
-        json.dump(token_data, f, indent=4)
+    # 確保 refresh_token 不會遺失
+    if 'refresh_token' not in token_data and 'refresh_token' in old_data:
+        token_data['refresh_token'] = old_data['refresh_token']
     
+    save_json(TOKEN_FILE, token_data)
+
     # 立即更新記憶體中的 Header
     TRADESTATION_HEADERS['Authorization'] = f"Bearer {token_data['access_token']}"
-    print("日誌：Token (Access & Refresh) 已更新並儲存。")
+    print(f"日誌：Token 已更新 (時間: {datetime.now().strftime('%H:%M:%S')})。")
 
 def exchange_code_for_token(auth_code):
-    """
-    (*** 核心功能 ***) 用 Authorization Code 交換 Access/Refresh Token
-    """
-    url = config.TS_SIGNIN_URL # "https://signin.tradestation.com/oauth/token"
-    
-    # 這是標準的 OAuth 交換參數
+    """用 Authorization Code 交換 Access/Refresh Token (只需執行一次)"""
+    url = config.TS_SIGNIN_URL
     payload = {
         'grant_type': 'authorization_code',
         'client_id': config.TS_CLIENT_ID,
@@ -61,9 +61,12 @@ def exchange_code_for_token(auth_code):
         
         if response.ok:
             data = response.json()
-            # 呼叫存檔函式 (這會更新記憶體 Headers 並寫入 token.json)
             save_tokens(data) 
-            return True, "交換成功！Token 已儲存。"
+            
+            # (*** 交換成功後，立即啟動自動刷新排程 ***)
+            start_token_scheduler()
+            
+            return True, "交換成功！Token 已儲存並啟動自動刷新。"
         else:
             error_msg = f"交換失敗 ({response.status_code}): {response.text}"
             print(f"!!! {error_msg}")
@@ -73,16 +76,14 @@ def exchange_code_for_token(auth_code):
 
 def refresh_access_token():
     """
-    (*** 新增 ***) 使用 Refresh Token 換取新的 Access Token
+    使用 Refresh Token 換取新的 Access Token
     """
     if not os.path.exists(TOKEN_FILE):
         print("錯誤：找不到 Token 檔案，無法刷新。請先重新登入。")
         return False
 
     try:
-        with open(TOKEN_FILE, 'r') as f:
-            saved_data = json.load(f)
-        
+        saved_data = load_json(TOKEN_FILE)
         refresh_token = saved_data.get('refresh_token')
         if not refresh_token:
             print("錯誤：檔案中沒有 refresh_token。")
@@ -97,16 +98,11 @@ def refresh_access_token():
         }
         headers = {'content-type': 'application/x-www-form-urlencoded'}
 
-        print("日誌：嘗試自動刷新 Token...")
+        # print("日誌：執行背景自動刷新 Token...") 
         response = requests.post(url, data=payload, headers=headers)
         
         if response.ok:
             new_data = response.json()
-            # API 有時只回傳新的 access_token，不一定回傳新的 refresh_token
-            # 如果沒有新的 refresh_token，我們保留舊的
-            if 'refresh_token' not in new_data:
-                new_data['refresh_token'] = refresh_token
-                
             save_tokens(new_data)
             return True
         else:
@@ -117,11 +113,48 @@ def refresh_access_token():
         print(f"錯誤：刷新過程發生例外: {e}")
         return False
 
+# ----------------------------------------------------------------
+# (*** 新增 ***) 背景排程器邏輯
+# ----------------------------------------------------------------
+_scheduler_started = False
+
+def _auto_refresh_loop():
+    """背景迴圈：每隔固定時間刷新一次 Token"""
+    while True:
+        # TradeStation Token 20分鐘過期，我們設定 18 分鐘 (1080秒) 刷新一次比較保險
+        # 如果您堅持半小時，這裡請改為 1800，但極有可能會遇到過期錯誤
+        INTERVAL_SECONDS = 18 * 60 
+        
+        time.sleep(INTERVAL_SECONDS)
+        
+        print("排程器：準備刷新 Token...")
+        success = refresh_access_token()
+        if not success:
+            print("排程器警報：刷新失敗，將在 1 分鐘後重試...")
+            time.sleep(60) # 失敗的話短時間重試
+
+def start_token_scheduler():
+    """啟動背景執行緒"""
+    global _scheduler_started
+    if _scheduler_started:
+        return # 避免重複啟動
+
+    # 只有在有 refresh_token 的情況下才啟動
+    saved_data = load_json(TOKEN_FILE)
+    if not saved_data.get('refresh_token'):
+        print("日誌：尚未登入 (無 Refresh Token)，暫不啟動自動刷新。")
+        return
+
+    thread = threading.Thread(target=_auto_refresh_loop, daemon=True)
+    thread.start()
+    _scheduler_started = True
+    print("日誌：已啟動 Token 自動刷新排程 (每 18 分鐘)。")
+
+
 # --- 全域變數 ---
 TRADESTATION_HEADERS = {
     'Authorization': load_saved_token()
 }
-
 # --- 時間處理 ---
 TZ_ET = pytz.timezone('America/New_York')
 TZ_UTC = pytz.timezone('UTC')
@@ -172,7 +205,7 @@ def fetch_capital_data(symbol):
 
 def fetch_daily_data(symbol):
     url = f"https://api.tradestation.com/v3/marketdata/barcharts/{symbol}"
-    params = {'unit': 'Daily', 'barsback': '20'}
+    params = {'unit': 'Daily', 'barsback': '50'}
     try:
         # (*** 改用 make_api_request ***)
         response = make_api_request('GET', url, params=params, timeout=10)

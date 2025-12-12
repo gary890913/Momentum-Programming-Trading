@@ -34,3 +34,10 @@ curl --request GET \
   --header 'Authorization: Bearer TOKEN'
 
 @pergo1234
+
+massive key:2FtPmYpzzRxf6V_wMtQmx7kv73s7nh8Y
+
+gcloud app deploy
+
+app engine 
+storage

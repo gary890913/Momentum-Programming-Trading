@@ -1,6 +1,5 @@
 runtime: python310
-entrypoint: gunicorn -b :$PORT app:app # 假設您的主程式在 app.py，且 Flask 實例名為 app
-
+entrypoint: gunicorn -b :$PORT app:app --timeout 300 --workers 1 --threads 8
 handlers:
 # 讓 App Engine 處理 static 資料夾內的所有靜態文件 (CSS/JS/圖片)
 - url: /static
